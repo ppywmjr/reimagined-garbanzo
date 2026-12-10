@@ -55,8 +55,8 @@ Prefer the `ai:*` scripts when running from an agent: they truncate output to ke
 <!-- AUTO:SRC:BEGIN -->
 - `src/lib/` — auth-helper.ts, prisma.ts, subscriptionFilter.ts, validate.ts
 - `src/middleware/` — internalApiKey.ts, logger.ts
-- `src/routes/` — courseRoutes.ts, meRoutes.ts, planRoutes.ts, userRoutes.ts
-- `src/services/` — activationCodeService.ts, courseService.ts, planService.ts, userCoursesService.ts, userService.ts, userSubscriptionService.ts, userVideoService.ts
+- `src/routes/` — checkoutRoutes.ts, courseRoutes.ts, meRoutes.ts, planRoutes.ts, userRoutes.ts
+- `src/services/` — activationCodeService.ts, checkoutService.ts, courseService.ts, planService.ts, userCoursesService.ts, userService.ts, userSubscriptionService.ts, userVideoService.ts
 - `src/app.ts`
 - `src/index.ts`
 <!-- AUTO:SRC:END -->
