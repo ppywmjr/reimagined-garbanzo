@@ -24,7 +24,7 @@ const validPlan = {
   name: 'Monthly',
   stripeProductId: 'prod_test_001',
   stripePriceId: 'price_test_001',
-  billingInterval: 'month',
+  billingInterval: 'monthly',
   pricePence: 999,
   isActive: true,
 };
@@ -38,7 +38,7 @@ describe('POST /plans', () => {
     expect(res.body.data).toMatchObject({
       id: expect.any(String),
       name: 'Monthly',
-      billingInterval: 'month',
+      billingInterval: 'monthly',
       pricePence: 999,
       isActive: true,
     });
@@ -108,5 +108,42 @@ describe('GET /plans/:id', () => {
     expect(res.status).toBe(400);
     expect(res.body.success).toBe(false);
     expect(res.body.error).toBe('Invalid plan ID format');
+  });
+});
+
+describe('POST /plans/:planId/subscribe', () => {
+  let planId: string;
+
+  beforeAll(async () => {
+    const plan = await getPrismaClient().plan.create({
+      data: { name: 'Subscribable Plan', isActive: true },
+    });
+    planId = plan.id;
+  });
+
+  afterAll(async () => {
+    await getPrismaClient().plan.deleteMany({ where: { name: 'Subscribable Plan' } });
+  });
+
+  it('returns 200 with a checkout URL for an existing active plan', async () => {
+    const res = await request(app).post(`/plans/${planId}/subscribe`);
+
+    expect(res.status).toBe(200);
+    expect(res.body.checkoutUrl).toContain(planId);
+    expect(res.body.success).toBeUndefined();
+  });
+
+  it('returns 404 for an unknown plan', async () => {
+    const res = await request(app).post('/plans/00000000-0000-0000-0000-000000000000/subscribe');
+
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ success: false, error: 'Plan not found' });
+  });
+
+  it('returns 400 for an invalid plan UUID', async () => {
+    const res = await request(app).post('/plans/not-a-valid-uuid/subscribe');
+
+    expect(res.status).toBe(400);
+    expect(res.body.success).toBe(false);
   });
 });

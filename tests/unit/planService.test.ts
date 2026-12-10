@@ -55,7 +55,7 @@ const planData = {
     name: 'Pro',
     stripeProductId: 'prod_123',
     stripePriceId: 'price_123',
-    billingInterval: BillingInterval.month,
+    billingInterval: BillingInterval.monthly,
     pricePence: 999,
     isActive: true,
     courseIds: [],

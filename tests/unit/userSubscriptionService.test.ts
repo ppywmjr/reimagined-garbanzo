@@ -50,7 +50,7 @@ describe('createUserSubscription', () => {
 
       const result = await createUserSubscription(clerkUserId, validActivationCode)
 
-      expect(result).toEqual({ success: false, error: 'Invalid activation code' })
+      expect(result).toEqual({ success: false, status: 400, error: 'Invalid code' })
       expect(mockFindUnique).not.toHaveBeenCalled()
       expect(mockFindFirst).not.toHaveBeenCalled()
       expect(mockCreate).not.toHaveBeenCalled()
@@ -61,7 +61,7 @@ describe('createUserSubscription', () => {
 
       const result = await createUserSubscription(clerkUserId, '')
 
-      expect(result).toEqual({ success: false, error: 'Invalid activation code' })
+      expect(result).toEqual({ success: false, status: 400, error: 'Invalid code' })
     })
 
     it('returns failure for random invalid code', async () => {
@@ -69,7 +69,7 @@ describe('createUserSubscription', () => {
 
       const result = await createUserSubscription(clerkUserId, 'INVALID-CODE')
 
-      expect(result).toEqual({ success: false, error: 'Invalid activation code' })
+      expect(result).toEqual({ success: false, status: 400, error: 'Invalid code' })
     })
   })
 
@@ -81,7 +81,7 @@ describe('createUserSubscription', () => {
 
       const result = await createUserSubscription(clerkUserId, validActivationCode)
 
-      expect(result).toEqual({ success: false, error: 'Plan not found for this activation code' })
+      expect(result).toEqual({ success: false, status: 400, error: 'Plan not found for this activation code' })
       expect(mockFindUnique).toHaveBeenCalledWith({ where: { id: planId } })
       expect(mockFindFirst).not.toHaveBeenCalled()
       expect(mockCreate).not.toHaveBeenCalled()
@@ -97,13 +97,19 @@ describe('createUserSubscription', () => {
 
       const result = await createUserSubscription(clerkUserId, validActivationCode)
 
-      expect(result).toEqual({ success: false, error: 'You already have a subscription to this plan' })
-      expect(mockFindFirst).toHaveBeenCalledWith({
-        where: {
-          user: { clerkUserId },
-          planId,
-        },
+      expect(result).toEqual({
+        success: false,
+        status: 409,
+        error: 'You already have a subscription to this plan',
       })
+      expect(mockFindFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            user: { clerkUserId },
+            planId,
+          }),
+        })
+      )
       expect(mockCreate).not.toHaveBeenCalled()
     })
 
@@ -133,7 +139,7 @@ describe('createUserSubscription', () => {
 
       const result = await createUserSubscription(clerkUserId, validActivationCode)
 
-      expect(result).toEqual({ success: true, data: newSubscription })
+      expect(result).toEqual({ success: true })
       expect(mockCreate).toHaveBeenCalledWith({
         data: {
           user: {
@@ -241,7 +247,7 @@ describe('createUserSubscription', () => {
       )
     })
 
-    it('returns the subscription data created by Prisma', async () => {
+    it('returns success true without exposing the raw subscription record', async () => {
       const activationResult = { planId }
       const prismaSubscription = {
         id: 'sub-prisma-id',
@@ -257,8 +263,7 @@ describe('createUserSubscription', () => {
 
       const result = await createUserSubscription(clerkUserId, validActivationCode)
 
-      expect(result.success).toBe(true)
-      expect(result.data).toEqual(prismaSubscription)
+      expect(result).toEqual({ success: true })
     })
   })
 
@@ -312,7 +317,8 @@ describe('createUserSubscription', () => {
       // Verify the result is a const assertion type
       expect(result.success).toBe(false)
       if (!result.success) {
-        expect(result.error).toBe('Invalid activation code')
+        expect(result.error).toBe('Invalid code')
+        expect(result.status).toBe(400)
       }
     })
 

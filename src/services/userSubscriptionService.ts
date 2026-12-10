@@ -1,10 +1,26 @@
 import { getPrismaClient } from '../lib/prisma.js'
+import { activeSubscriptionFilter } from '../lib/subscriptionFilter.js'
 import * as activationCodeService from './activationCodeService.js'
 
-export async function createUserSubscription(clerkUserId: string, activationCode: string) {
+/**
+ * Activates a plan for a user with an activation code.
+ *
+ * The HTTP contract (shared with the front end's upstream mock):
+ *  - invalid code           -> 400 "Invalid code"
+ *  - plan missing for code  -> 400
+ *  - already subscribed     -> 409 "You already have a subscription to this plan"
+ *  - success                -> 201 { success: true }
+ */
+export async function createUserSubscription(
+  clerkUserId: string,
+  activationCode: string,
+): Promise<
+  | { success: true }
+  | { success: false; status: number; error: string }
+> {
   const validated = await activationCodeService.validateActivationCode(activationCode)
   if (!validated) {
-    return { success: false, error: 'Invalid activation code' } as const
+    return { success: false, status: 400, error: 'Invalid code' } as const
   }
 
   const planExists = await getPrismaClient().plan.findUnique({
@@ -12,22 +28,22 @@ export async function createUserSubscription(clerkUserId: string, activationCode
   })
 
   if (!planExists) {
-    return { success: false, error: 'Plan not found for this activation code' } as const
+    return { success: false, status: 400, error: 'Plan not found for this activation code' } as const
   }
 
   // Check if user already has an active subscription to the same plan
   const existingSubscription = await getPrismaClient().subscription.findFirst({
     where: {
-      user: { clerkUserId },
+      ...activeSubscriptionFilter(clerkUserId),
       planId: validated.planId,
     },
   })
 
   if (existingSubscription) {
-    return { success: false, error: 'You already have a subscription to this plan' } as const
+    return { success: false, status: 409, error: 'You already have a subscription to this plan' } as const
   }
 
-  const subscription = await getPrismaClient().subscription.create({
+  await getPrismaClient().subscription.create({
     data: {
       user: {
         connectOrCreate: {
@@ -46,5 +62,5 @@ export async function createUserSubscription(clerkUserId: string, activationCode
     },
   })
 
-  return { success: true, data: subscription } as const
+  return { success: true } as const
 }

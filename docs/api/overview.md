@@ -65,7 +65,7 @@ curl -X POST http://localhost:3000/plans \
     "name": "Pro Plan",
     "stripeProductId": "prod_123",
     "stripePriceId": "price_123",
-    "billingInterval": "month",
+    "billingInterval": "monthly",
     "pricePence": 999,
     "isActive": true
   }'

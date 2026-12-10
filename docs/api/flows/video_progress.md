@@ -15,13 +15,13 @@ sequenceDiagram
     
     Note over Frontend,API: Frontend tracks playback time<br/>and periodically saves progress
     
-    Frontend->>API: PATCH /me/courses/:id/videos/:videoId
+    Frontend->>API: POST /me/courses/:id/videos/:videoId/progress
     API->>Database: Upsert userVideoProgress record
     
     Note over Database,API: Create or update progress record<br/>Using userId + videoId as composite key
     
     Database-->>API: Return updated progress
-    API-->>Frontend: 200 OK with progress data
+    API-->>Frontend: 204 No Content
     
     Note over Frontend,API: User can mark video as watched<br/>or update progress at any time
 ```
@@ -60,9 +60,9 @@ function VideoPlayer({ courseId, videoId }: { courseId: string; videoId: string 
   useEffect(() => {
     const interval = setInterval(async () => {
       await fetch(
-        `http://localhost:3000/me/courses/${courseId}/videos/${videoId}`,
+        `http://localhost:3000/me/courses/${courseId}/videos/${videoId}/progress`,
         {
-          method: 'PATCH',
+          method: 'POST',
           headers: {
             Authorization: `Bearer ${clerkJwtToken}`,
             'Content-Type': 'application/json'
@@ -209,8 +209,8 @@ WHERE cv.video_id = '<video-id>'
 
 **Request**:
 ```bash
-curl -X PATCH -H "Authorization: Bearer <clerk-jwt-token>" \
-  "http://localhost:3000/me/courses/a1b2c3d4-e5f6-7890-abcd-ef1234567890/videos/c3d4e5f6-a7b8-9012-cdef-123456789012" \
+curl -X POST -H "Authorization: Bearer <clerk-jwt-token>" \
+  "http://localhost:3000/me/courses/a1b2c3d4-e5f6-7890-abcd-ef1234567890/videos/c3d4e5f6-a7b8-9012-cdef-123456789012/progress" \
   -H "Content-Type: application/json" \
   -d '{
     "watched": false,
@@ -218,26 +218,14 @@ curl -X PATCH -H "Authorization: Bearer <clerk-jwt-token>" \
   }'
 ```
 
-**Response (200 OK)**:
-```json
-{
-  "success": true,
-  "data": {
-    "userId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
-    "videoId": "c3d4e5f6-a7b8-9012-cdef-123456789012",
-    "watched": false,
-    "progressSecs": 60,
-    "updatedAt": "2026-06-20T10:35:00.000Z"
-  }
-}
-```
+**Response (204 No Content)**: no response body.
 
 ### Mark Video as Watched
 
 **Request**:
 ```bash
-curl -X PATCH -H "Authorization: Bearer <clerk-jwt-token>" \
-  "http://localhost:3000/me/courses/a1b2c3d4-e5f6-7890-abcd-ef1234567890/videos/c3d4e5f6-a7b8-9012-cdef-123456789012" \
+curl -X POST -H "Authorization: Bearer <clerk-jwt-token>" \
+  "http://localhost:3000/me/courses/a1b2c3d4-e5f6-7890-abcd-ef1234567890/videos/c3d4e5f6-a7b8-9012-cdef-123456789012/progress" \
   -H "Content-Type: application/json" \
   -d '{
     "watched": true,
@@ -245,19 +233,7 @@ curl -X PATCH -H "Authorization: Bearer <clerk-jwt-token>" \
   }'
 ```
 
-**Response (200 OK)**:
-```json
-{
-  "success": true,
-  "data": {
-    "userId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
-    "videoId": "c3d4e5f6-a7b8-9012-cdef-123456789012",
-    "watched": true,
-    "progressSecs": 0,
-    "updatedAt": "2026-06-20T10:45:00.000Z"
-  }
-}
-```
+**Response (204 No Content)**: no response body.
 
 ### Get Video Progress
 
@@ -298,19 +274,19 @@ curl -H "Authorization: Bearer <clerk-jwt-token>" \
 
 ## Error Cases
 
-**403 Forbidden** - User doesn't have access to course:
+**401 Unauthorized** - User doesn't have access to course (the front end redirects to its unauthorized-error page on 401):
 ```json
 {
   "success": false,
-  "error": "Forbidden"
+  "error": "Unauthorized"
 }
 ```
 
-**403 Forbidden** - Video not in course:
+**404 Not Found** - Video not in course:
 ```json
 {
   "success": false,
-  "error": "Video not found in course"
+  "error": "Video not found"
 }
 ```
 
