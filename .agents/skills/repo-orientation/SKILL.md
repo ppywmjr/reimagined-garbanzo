@@ -16,7 +16,7 @@ This repo is the Express backend for the video subscription service ("garbanzo")
 ## Commands
 
 <!-- AUTO:COMMANDS:BEGIN -->
-- `pnpm dev` → `tsx src/index.ts`
+- `pnpm dev` → `DOTENV_CONFIG_PATH=.env.dev tsx src/index.ts`
 - `pnpm clean` → `rm -rf dist`
 - `pnpm clean:railpack` → `rm -rf dist && rm -rf prisma/generated`
 - `pnpm build` → `npm run clean && tsup`
@@ -33,7 +33,8 @@ This repo is the Express backend for the video subscription service ("garbanzo")
 - `pnpm ai:coverage` → `vitest run --coverage 2>&1 | tail -100`
 - `pnpm ai:mutate` → `stryker run 2>&1 | tail -100`
 - `pnpm ai:mutate:survived` → `pnpm run mutate 2>&1 | grep -A 5 "\[Survived\]"`
-- `pnpm db-seed` → `prisma db seed`
+- `pnpm db-seed` → `DOTENV_CONFIG_PATH=.env.dev prisma db seed`
+- `pnpm e2e:server` → `DOTENV_CONFIG_PATH=.env.dev tsx scripts/e2e/start-server.ts`
 <!-- AUTO:COMMANDS:END -->
 
 Prefer the `ai:*` scripts when running from an agent: they truncate output to keep agent context small.
