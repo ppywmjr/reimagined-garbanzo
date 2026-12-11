@@ -8,7 +8,7 @@
     "node": "24.x"
   },
   "scripts": {
-    "dev": "tsx src/index.ts",
+    "dev": "DOTENV_CONFIG_PATH=.env.dev tsx src/index.ts",
     "clean": "rm -rf dist",
     "clean:railpack": "rm -rf dist && rm -rf prisma/generated",
     "build": "npm run clean && tsup",
@@ -25,7 +25,8 @@
     "ai:coverage": "vitest run --coverage 2>&1 | tail -100",
     "ai:mutate": "stryker run 2>&1 | tail -100",
     "ai:mutate:survived": "pnpm run mutate 2>&1 | grep -A 5 \"\\[Survived\\]\"",
-    "db-seed": "prisma db seed"
+    "db-seed": "DOTENV_CONFIG_PATH=.env.dev prisma db seed",
+    "e2e:server": "DOTENV_CONFIG_PATH=.env.dev tsx scripts/e2e/start-server.ts"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
