@@ -8,6 +8,45 @@ const courseSelect = {
   sortOrder: true,
 } as const
 
+/**
+ * Commercial summary of a plan, attached to course responses so the front end
+ * can render catalogue cards and course-detail subscribe actions without
+ * walking the plan↔course join itself. Prices belong to plans (a course can
+ * belong to several plans), hence the array.
+ */
+const planSummarySelect = {
+  id: true,
+  name: true,
+  pricePence: true,
+  billingInterval: true,
+  isFree: true,
+  isActive: true,
+} as const
+
+const courseWithPlansSelect = {
+  ...courseSelect,
+  planCourses: {
+    where: { plan: { isActive: true } },
+    select: { plan: { select: planSummarySelect } },
+  },
+} as const
+
+/** Flattens the planCourses join into a `plans` array on the course payload. */
+export function mapCourseWithPlans(course: {
+  id: string
+  title: string
+  description: string | null
+  thumbnail: string | null
+  sortOrder: number
+  planCourses: Array<{ plan: Record<string, unknown> }>
+}) {
+  const { planCourses, ...courseFields } = course
+  return {
+    ...courseFields,
+    plans: planCourses.map(({ plan }) => plan),
+  }
+}
+
 export async function createCourse(data: {
   title: string
   description?: string
@@ -67,21 +106,22 @@ export async function getAllCourses(limit: number, offset: number) {
   const [courses, total] = await Promise.all([
     getPrismaClient().course.findMany({
       where: { isPublished: true },
-      select: courseSelect,
+      select: courseWithPlansSelect,
       take: limit,
       skip: offset,
       orderBy: { sortOrder: 'asc' },
     }),
     getPrismaClient().course.count({ where: { isPublished: true } }),
   ])
-  return { courses, total }
+  return { courses: courses.map(mapCourseWithPlans), total }
 }
 
 export async function getCourseById(id: string) {
-  return getPrismaClient().course.findFirst({
+  const course = await getPrismaClient().course.findFirst({
     where: { id, isPublished: true },
-    select: courseSelect,
+    select: courseWithPlansSelect,
   })
+  return course ? mapCourseWithPlans(course) : null
 }
 
 export async function getCourseVideos(courseId: string, clerkUserId: string | null, limit: number, offset: number) {

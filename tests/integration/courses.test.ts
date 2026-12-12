@@ -177,3 +177,78 @@ describe('GET /courses/:id/videos', () => {
     expect(res.body.error).toBe('Invalid course ID format');
   });
 });
+
+describe('course responses include linked plans', () => {
+  let activePlanId: string;
+  let inactivePlanId: string;
+
+  beforeAll(async () => {
+    const activePlan = await getPrismaClient().plan.create({
+      data: {
+        name: 'Ballet Monthly',
+        isFree: false,
+        isActive: true,
+        billingInterval: 'monthly',
+        pricePence: 1999,
+      },
+    });
+    activePlanId = activePlan.id;
+
+    const inactivePlan = await getPrismaClient().plan.create({
+      data: { name: 'Retired Plan', isActive: false, pricePence: 500 },
+    });
+    inactivePlanId = inactivePlan.id;
+
+    await getPrismaClient().planCourse.createMany({
+      data: [
+        { planId: activePlanId, courseId },
+        { planId: inactivePlanId, courseId },
+      ],
+    });
+  });
+
+  afterAll(async () => {
+    await getPrismaClient().planCourse.deleteMany();
+    await getPrismaClient().plan.deleteMany();
+  });
+
+  it('GET /courses/:id includes the active plan summary and excludes inactive plans', async () => {
+    const res = await request(app).get(`/courses/${courseId}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.plans).toEqual([
+      {
+        id: activePlanId,
+        name: 'Ballet Monthly',
+        pricePence: 1999,
+        billingInterval: 'monthly',
+        isFree: false,
+        isActive: true,
+      },
+    ]);
+    expect(res.body.data.plans.every((p: { id: string }) => p.id !== inactivePlanId)).toBe(true);
+  });
+
+  it('GET /courses includes the plans array on each course', async () => {
+    const res = await request(app).get('/courses');
+
+    expect(res.status).toBe(200);
+    const course = res.body.data.find((c: { id: string }) => c.id === courseId);
+    expect(course.plans).toMatchObject([{ id: activePlanId, name: 'Ballet Monthly' }]);
+  });
+
+  it('returns an empty plans array for a course with no linked plans', async () => {
+    const orphanCourse = await getPrismaClient().course.create({
+      data: { title: 'Orphan Course', isPublished: true, sortOrder: 50 },
+    });
+
+    try {
+      const res = await request(app).get(`/courses/${orphanCourse.id}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body.data.plans).toEqual([]);
+    } finally {
+      await getPrismaClient().course.delete({ where: { id: orphanCourse.id } });
+    }
+  });
+});

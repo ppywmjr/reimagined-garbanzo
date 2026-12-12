@@ -31,14 +31,25 @@ curl "http://localhost:3000/courses?limit=10&offset=0"
       "title": "Introduction to Video Production",
       "description": "Learn the basics of video production",
       "thumbnail": "https://example.com/thumb1.jpg",
-      "sortOrder": 0
+      "sortOrder": 0,
+      "plans": [
+        {
+          "id": "e5f6a7b8-c9d0-1234-efab-567890abcdef",
+          "name": "Video Production Monthly",
+          "pricePence": 1999,
+          "billingInterval": "monthly",
+          "isFree": false,
+          "isActive": true
+        }
+      ]
     },
     {
       "id": "b2c3d4e5-f6a7-8901-bcde-f12345678901",
       "title": "Advanced Editing Techniques",
       "description": "Master advanced editing skills",
       "thumbnail": "https://example.com/thumb2.jpg",
-      "sortOrder": 1
+      "sortOrder": 1,
+      "plans": []
     }
   ],
   "pagination": {
@@ -50,7 +61,14 @@ curl "http://localhost:3000/courses?limit=10&offset=0"
 }
 ```
 
-**Note**: Only published courses (`is_published = true`) are returned.
+**Notes**:
+- Only published courses (`is_published = true`) are returned.
+- Each course carries a `plans` array: the **active** plans linked to it, with
+  the commercial summary (`id`, `name`, `pricePence`, `billingInterval`,
+  `isFree`, `isActive`). Pricing belongs to plans - a course linked to several
+  plans lists each of them - and the array is empty when no active plan links
+  to the course. This lets clients render pricing and subscribe actions
+  without walking the plan↔course relationship themselves.
 
 ## GET /courses/:id
 
@@ -82,12 +100,24 @@ curl http://localhost:3000/courses/a1b2c3d4-e5f6-7890-abcd-ef1234567890
     "description": "Learn the basics of video production",
     "thumbnail": "https://example.com/thumb1.jpg",
     "sortOrder": 0,
-    "isPublished": true,
-    "createdAt": "2026-06-19T08:00:00.000Z",
-    "updatedAt": "2026-06-19T08:00:00.000Z"
+    "plans": [
+      {
+        "id": "e5f6a7b8-c9d0-1234-efab-567890abcdef",
+        "name": "Video Production Monthly",
+        "pricePence": 1999,
+        "billingInterval": "monthly",
+        "isFree": false,
+        "isActive": true
+      }
+    ]
   }
 }
 ```
+
+**Note**: `plans` contains the active plans linked to this course (see
+[GET /courses](#get-courses) for the shape). It is an empty array when no
+active plan links to the course - the course is still returned with its
+public syllabus, and clients should hide subscribe actions in that case.
 
 ### Error Responses
 

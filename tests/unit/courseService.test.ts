@@ -12,6 +12,7 @@ import {
     getCourseVideoById,
     buildUserProgressInclude,
     mapVideoResult,
+    mapCourseWithPlans,
 } from '../../src/services/courseService.js'
 
 const mockCourseFindMany = vi.fn()
@@ -85,38 +86,101 @@ describe('mapVideoResult', () => {
 
 // ─── Service functions ────────────────────────────────────────────────────────
 
+describe('mapCourseWithPlans', () => {
+    it('flattens the planCourses join into a plans array', () => {
+        const plan = { id: 'p1', name: 'Plan One', pricePence: 999, billingInterval: 'monthly', isFree: false, isActive: true }
+        const result = mapCourseWithPlans({
+            id: 'c1',
+            title: 'Course One',
+            description: null,
+            thumbnail: null,
+            sortOrder: 0,
+            planCourses: [{ plan }, { plan: { ...plan, id: 'p2', name: 'Plan Two' } }],
+        })
+
+        expect(result).toEqual({
+            id: 'c1',
+            title: 'Course One',
+            description: null,
+            thumbnail: null,
+            sortOrder: 0,
+            plans: [plan, { ...plan, id: 'p2', name: 'Plan Two' }],
+        })
+    })
+
+    it('returns an empty plans array when the course has no linked plans', () => {
+        const result = mapCourseWithPlans({
+            id: 'c1',
+            title: 'Course One',
+            description: null,
+            thumbnail: null,
+            sortOrder: 0,
+            planCourses: [],
+        })
+
+        expect(result.plans).toEqual([])
+    })
+})
+
 describe('getAllCourses', () => {
-    it('returns published courses and total count', async () => {
-        const courses = [{ id: 'c1', title: 'Course One', description: null, thumbnail: null, sortOrder: 1 }]
-        mockCourseFindMany.mockResolvedValue(courses)
+    it('returns published courses (with attached plans) and total count', async () => {
+        const plan = { id: 'p1', name: 'Plan One', pricePence: 999, billingInterval: 'monthly', isFree: false, isActive: true }
+        mockCourseFindMany.mockResolvedValue([
+            { id: 'c1', title: 'Course One', description: null, thumbnail: null, sortOrder: 1, planCourses: [{ plan }] },
+        ])
         mockCourseCount.mockResolvedValue(1)
 
         const result = await getAllCourses(10, 0)
 
         expect(mockCourseFindMany).toHaveBeenCalledWith({
             where: { isPublished: true },
-            select: expect.any(Object),
+            select: expect.objectContaining({
+                planCourses: expect.objectContaining({
+                    where: { plan: { isActive: true } },
+                }),
+            }),
             take: 10,
             skip: 0,
             orderBy: { sortOrder: 'asc' },
         })
         expect(mockCourseCount).toHaveBeenCalledWith({ where: { isPublished: true } })
-        expect(result).toEqual({ courses, total: 1 })
+        expect(result).toEqual({
+            courses: [{ id: 'c1', title: 'Course One', description: null, thumbnail: null, sortOrder: 1, plans: [plan] }],
+            total: 1,
+        })
     })
 })
 
 describe('getCourseById', () => {
-    it('returns the course when found', async () => {
-        const course = { id: 'c1', title: 'Course One', description: null, thumbnail: null, sortOrder: 1 }
-        mockCourseFindFirst.mockResolvedValue(course)
+    it('returns the course with attached plans when found', async () => {
+        const plan = { id: 'p1', name: 'Plan One', pricePence: null, billingInterval: null, isFree: true, isActive: true }
+        mockCourseFindFirst.mockResolvedValue({
+            id: 'c1', title: 'Course One', description: null, thumbnail: null, sortOrder: 1, planCourses: [{ plan }],
+        })
 
         const result = await getCourseById('c1')
 
         expect(mockCourseFindFirst).toHaveBeenCalledWith({
             where: { id: 'c1', isPublished: true },
-            select: expect.any(Object),
+            select: expect.objectContaining({
+                planCourses: expect.objectContaining({
+                    where: { plan: { isActive: true } },
+                }),
+            }),
         })
-        expect(result).toEqual(course)
+        expect(result).toEqual({
+            id: 'c1', title: 'Course One', description: null, thumbnail: null, sortOrder: 1, plans: [plan],
+        })
+    })
+
+    it('returns the course with an empty plans array when no active plan links to it', async () => {
+        mockCourseFindFirst.mockResolvedValue({
+            id: 'c1', title: 'Course One', description: null, thumbnail: null, sortOrder: 1, planCourses: [],
+        })
+
+        const result = await getCourseById('c1')
+
+        expect(result).toMatchObject({ id: 'c1', plans: [] })
     })
 
     it('returns null when the course is not found', async () => {

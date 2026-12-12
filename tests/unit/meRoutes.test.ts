@@ -5,6 +5,7 @@ import app from '../../src/app.js'
 import * as courseService from '../../src/services/courseService.js'
 import * as userCoursesService from '../../src/services/userCoursesService.js'
 import * as userVideoService from '../../src/services/userVideoService.js'
+import * as userSubscriptionService from '../../src/services/userSubscriptionService.js'
 import { request } from '../helpers/api.js'
 
 vi.mock('../../src/services/courseService.js', () => ({
@@ -29,8 +30,8 @@ vi.mock('../../src/services/planService.js', () => ({
     getPlanById: vi.fn(),
 }))
 
-vi.mock('../../src/services/stripeService.js', () => ({
-    createCheckoutSession: vi.fn(),
+vi.mock('../../src/services/userSubscriptionService.js', () => ({
+    createUserSubscription: vi.fn(),
 }))
 
 const COURSE_ID = '123e4567-e89b-12d3-a456-426614174000'
@@ -108,14 +109,14 @@ describe('GET /me/courses/:id/videos', () => {
         expect(res.body).toEqual({ success: false, error: 'Invalid course ID format' })
     })
 
-    it('returns 403 when user does not have access', async () => {
+    it('returns 401 when user does not have access', async () => {
         vi.mocked(getAuth).mockReturnValue({ userId: 'user-123', isAuthenticated: true } as any)
         vi.mocked(userCoursesService.userHasAccessToCourse).mockResolvedValue(false)
 
         const res = await request(app).get(`/me/courses/${COURSE_ID}/videos`)
 
-        expect(res.status).toBe(403)
-        expect(res.body).toEqual({ success: false, error: 'Forbidden' })
+        expect(res.status).toBe(401)
+        expect(res.body).toEqual({ success: false, error: 'Unauthorized' })
     })
 
     it('returns videos when user has access', async () => {
@@ -154,14 +155,14 @@ describe('GET /me/courses/:id/videos/:videoId', () => {
         expect(res.body).toEqual({ success: false, error: 'Invalid video ID format' })
     })
 
-    it('returns 403 when user does not have access', async () => {
+    it('returns 401 when user does not have access', async () => {
         vi.mocked(getAuth).mockReturnValue({ userId: 'user-123', isAuthenticated: true } as any)
         vi.mocked(userCoursesService.userHasAccessToCourse).mockResolvedValue(false)
 
         const res = await request(app).get(`/me/courses/${COURSE_ID}/videos/${VIDEO_ID}`)
 
-        expect(res.status).toBe(403)
-        expect(res.body).toEqual({ success: false, error: 'Forbidden' })
+        expect(res.status).toBe(401)
+        expect(res.body).toEqual({ success: false, error: 'Unauthorized' })
     })
 
     it('returns 404 when video is not found', async () => {
@@ -217,14 +218,14 @@ describe('POST /me/courses/:id/videos/:videoId/progress', () => {
         expect(res.body.success).toBe(false)
     })
 
-    it('returns 403 when user does not have access', async () => {
+    it('returns 401 when user does not have access', async () => {
         vi.mocked(getAuth).mockReturnValue({ userId: 'user-123', isAuthenticated: true } as any)
         vi.mocked(userCoursesService.userHasAccessToCourse).mockResolvedValue(false)
 
         const res = await request(app).post(`/me/courses/${COURSE_ID}/videos/${VIDEO_ID}/progress`).send({ watched: true })
 
-        expect(res.status).toBe(403)
-        expect(res.body).toEqual({ success: false, error: 'Forbidden' })
+        expect(res.status).toBe(401)
+        expect(res.body).toEqual({ success: false, error: 'Unauthorized' })
     })
 
     it('returns 404 when progress is not found', async () => {
@@ -238,7 +239,7 @@ describe('POST /me/courses/:id/videos/:videoId/progress', () => {
         expect(res.body).toEqual({ success: false, error: 'Video not found' })
     })
 
-    it('returns progress on success', async () => {
+    it('returns 204 No Content on success', async () => {
         const progress = { id: 'progress-1', watched: true, progressSecs: 60 }
         vi.mocked(getAuth).mockReturnValue({ userId: 'user-123', isAuthenticated: true } as any)
         vi.mocked(userCoursesService.userHasAccessToCourse).mockResolvedValue(true)
@@ -246,9 +247,58 @@ describe('POST /me/courses/:id/videos/:videoId/progress', () => {
 
         const res = await request(app).post(`/me/courses/${COURSE_ID}/videos/${VIDEO_ID}/progress`).send({ watched: true })
 
-        expect(res.status).toBe(200)
-        expect(res.body.success).toBe(true)
-        expect(res.body.data).toEqual(progress)
+        expect(res.status).toBe(204)
+        expect(res.body).toEqual({})
+    })
+})
+
+describe('POST /me/subscriptions', () => {
+    it('returns 201 with success true when activation succeeds', async () => {
+        vi.mocked(getAuth).mockReturnValue({ userId: 'user-123', isAuthenticated: true } as any)
+        vi.mocked(userSubscriptionService.createUserSubscription).mockResolvedValue({ success: true })
+
+        const res = await request(app).post('/me/subscriptions').send({ activationCode: 'BDL-2024-XK9P' })
+
+        expect(res.status).toBe(201)
+        expect(res.body).toEqual({ success: true })
+        expect(userSubscriptionService.createUserSubscription).toHaveBeenCalledWith('user-123', 'BDL-2024-XK9P')
+    })
+
+    it('forwards the 400 status for an invalid activation code', async () => {
+        vi.mocked(getAuth).mockReturnValue({ userId: 'user-123', isAuthenticated: true } as any)
+        vi.mocked(userSubscriptionService.createUserSubscription).mockResolvedValue({
+            success: false,
+            status: 400,
+            error: 'Invalid code',
+        })
+
+        const res = await request(app).post('/me/subscriptions').send({ activationCode: 'INVALID-CODE' })
+
+        expect(res.status).toBe(400)
+        expect(res.body).toEqual({ success: false, error: 'Invalid code' })
+    })
+
+    it('forwards the 409 status when already subscribed', async () => {
+        vi.mocked(getAuth).mockReturnValue({ userId: 'user-123', isAuthenticated: true } as any)
+        vi.mocked(userSubscriptionService.createUserSubscription).mockResolvedValue({
+            success: false,
+            status: 409,
+            error: 'You already have a subscription to this plan',
+        })
+
+        const res = await request(app).post('/me/subscriptions').send({ activationCode: 'BDL-2024-XK9P' })
+
+        expect(res.status).toBe(409)
+        expect(res.body).toEqual({ success: false, error: 'You already have a subscription to this plan' })
+    })
+
+    it('returns 400 when activationCode is missing', async () => {
+        vi.mocked(getAuth).mockReturnValue({ userId: 'user-123', isAuthenticated: true } as any)
+
+        const res = await request(app).post('/me/subscriptions').send({})
+
+        expect(res.status).toBe(400)
+        expect(res.body.success).toBe(false)
     })
 })
 

@@ -162,11 +162,11 @@ curl -H "Authorization: Bearer <clerk-jwt-token>" \
 }
 ```
 
-**403 Forbidden** - User doesn't have access to this course:
+**401 Unauthorized** - User doesn't have access to this course (the front end redirects to its unauthorized-error page on 401):
 ```json
 {
   "success": false,
-  "error": "Forbidden"
+  "error": "Unauthorized"
 }
 ```
 
@@ -178,9 +178,51 @@ curl -H "Authorization: Bearer <clerk-jwt-token>" \
 }
 ```
 
-## PATCH /me/courses/:id/videos/:videoId
+## POST /me/subscriptions
 
-Update video watch progress for the authenticated user.
+Activate a plan for the authenticated user with an activation code.
+
+### Authentication
+- **Required**: Clerk JWT token
+
+### Request Body
+
+```typescript
+{
+  activationCode: string; // 1+ chars
+}
+```
+
+### Success Response (201 Created)
+
+```json
+{
+  "success": true
+}
+```
+
+### Error Responses
+
+**400 Bad Request** - Invalid activation code:
+```json
+{
+  "success": false,
+  "error": "Invalid code"
+}
+```
+
+**409 Conflict** - User already has an active subscription to the plan:
+```json
+{
+  "success": false,
+  "error": "You already have a subscription to this plan"
+}
+```
+
+## POST /me/courses/:id/videos/:videoId/progress
+
+Update video watch progress for the authenticated user. The front end calls
+this every few seconds while a video plays and only checks for a 2xx response.
 
 ### Authentication
 - **Required**: Clerk JWT token
@@ -216,8 +258,8 @@ const progressBodySchema = z
 ### Request Example
 
 ```bash
-curl -X PATCH -H "Authorization: Bearer <clerk-jwt-token>" \
-  "http://localhost:3000/me/courses/a1b2c3d4-e5f6-7890-abcd-ef1234567890/videos/c3d4e5f6-a7b8-9012-cdef-123456789012" \
+curl -X POST -H "Authorization: Bearer <clerk-jwt-token>" \
+  "http://localhost:3000/me/courses/a1b2c3d4-e5f6-7890-abcd-ef1234567890/videos/c3d4e5f6-a7b8-9012-cdef-123456789012/progress" \
   -H "Content-Type: application/json" \
   -d '{
     "watched": true,
@@ -225,24 +267,13 @@ curl -X PATCH -H "Authorization: Bearer <clerk-jwt-token>" \
   }'
 ```
 
-### Success Response (200 OK)
+### Success Response (204 No Content)
 
-```json
-{
-  "success": true,
-  "data": {
-    "userId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
-    "videoId": "c3d4e5f6-a7b8-9012-cdef-123456789012",
-    "watched": true,
-    "progressSecs": 0,
-    "updatedAt": "2026-06-20T10:45:00.000Z"
-  }
-}
-```
+No response body.
 
 ### Error Responses
 
-**401 Unauthorized** - Missing or invalid JWT:
+**401 Unauthorized** - Missing or invalid JWT, or user doesn't have access to this course:
 ```json
 {
   "success": false,
@@ -250,19 +281,11 @@ curl -X PATCH -H "Authorization: Bearer <clerk-jwt-token>" \
 }
 ```
 
-**403 Forbidden** - User doesn't have access to this course:
+**404 Not Found** - Video not found in course:
 ```json
 {
   "success": false,
-  "error": "Forbidden"
-}
-```
-
-**403 Forbidden** - Video not found in course:
-```json
-{
-  "success": false,
-  "error": "Video not found in course"
+  "error": "Video not found"
 }
 ```
 

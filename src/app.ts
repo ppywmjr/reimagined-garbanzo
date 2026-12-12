@@ -4,6 +4,7 @@ import userRoutes from './routes/userRoutes.js'
 import planRoutes from './routes/planRoutes.js'
 import courseRoutes from './routes/courseRoutes.js'
 import meRoutes from './routes/meRoutes.js'
+import checkoutRoutes from './routes/checkoutRoutes.js'
 import { clerkMiddleware } from '@clerk/express'
 import { internalApiKey } from './middleware/internalApiKey.js'
 import { logger } from './middleware/logger.js'
@@ -36,6 +37,7 @@ app.get('/health', (_req, res) => {
 app.use(internalApiKey)
 app.use(planRoutes)
 app.use(clerkMiddleware())
+app.use(checkoutRoutes)
 app.use(userRoutes)
 app.use(courseRoutes)
 app.use(meRoutes)

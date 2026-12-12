@@ -7,7 +7,7 @@ const CreatePlanBody = z.object({
   name: z.string().min(1).max(200),
   stripeProductId: z.string().min(1).optional(),
   stripePriceId: z.string().min(1).optional(),
-  billingInterval: z.enum(['month', 'year']).optional(),
+  billingInterval: z.enum(['daily', 'weekly', 'monthly', 'yearly']).optional(),
   pricePence: z.number().int().nonnegative().optional(),
   isActive: z.boolean().default(true),
   courseIds: z.array(z.string().uuid()).optional(),

@@ -142,12 +142,12 @@ describe('GET /me/courses/:id/videos', () => {
     expect(res.body.pagination).toMatchObject({ total: 3, limit: 1, offset: 1, hasMore: true });
   });
 
-  it('returns 403 if user has no active subscription to a plan including this course', async () => {
+  it('returns 401 if user has no active subscription to a plan including this course', async () => {
     const res = await request(app).get(`/me/courses/${unsubscribedCourseId}/videos`);
 
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(401);
     expect(res.body.success).toBe(false);
-    expect(res.body.error).toBe('Forbidden');
+    expect(res.body.error).toBe('Unauthorized');
   });
 
   it('returns 400 for an invalid course UUID', async () => {
@@ -187,12 +187,12 @@ describe('GET /me/courses/:id/videos/:videoId', () => {
     expect(res.body.data).toMatchObject({ id: videoId3, watched: false, progressSecs: 0 });
   });
 
-  it('returns 403 if user has no active subscription to a plan including this course', async () => {
+  it('returns 401 if user has no active subscription to a plan including this course', async () => {
     const res = await request(app).get(`/me/courses/${unsubscribedCourseId}/videos/${videoId1}`);
 
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(401);
     expect(res.body.success).toBe(false);
-    expect(res.body.error).toBe('Forbidden');
+    expect(res.body.error).toBe('Unauthorized');
   });
 
   it('returns 404 if the video does not exist in the course', async () => {
@@ -222,15 +222,17 @@ describe('GET /me/courses/:id/videos/:videoId', () => {
 });
 
 describe('POST /me/courses/:id/videos/:videoId/progress', () => {
-  it('creates a new progress entry and returns it', async () => {
+  it('creates a new progress entry and returns 204 No Content', async () => {
     const res = await request(app)
       .post(`/me/courses/${courseId}/videos/${videoId3}/progress`)
       .send({ watched: true, progressSecs: 42 });
 
-    expect(res.status).toBe(200);
-    expect(res.body.success).toBe(true);
-    expect(res.body.data).toMatchObject({ videoId: videoId3, watched: true, progressSecs: 42 });
-    expect(res.body.data.updatedAt).toBeDefined();
+    expect(res.status).toBe(204);
+
+    const progress = await getPrismaClient().userVideoProgress.findFirst({
+      where: { videoId: videoId3 },
+    });
+    expect(progress).toMatchObject({ watched: true, progressSecs: 42 });
   });
 
   it('updates an existing progress entry', async () => {
@@ -238,8 +240,12 @@ describe('POST /me/courses/:id/videos/:videoId/progress', () => {
       .post(`/me/courses/${courseId}/videos/${videoId3}/progress`)
       .send({ watched: false, progressSecs: 99 });
 
-    expect(res.status).toBe(200);
-    expect(res.body.data).toMatchObject({ videoId: videoId3, watched: false, progressSecs: 99 });
+    expect(res.status).toBe(204);
+
+    const progress = await getPrismaClient().userVideoProgress.findFirst({
+      where: { videoId: videoId3 },
+    });
+    expect(progress).toMatchObject({ watched: false, progressSecs: 99 });
   });
 
   it('accepts a partial update with only watched', async () => {
@@ -247,8 +253,12 @@ describe('POST /me/courses/:id/videos/:videoId/progress', () => {
       .post(`/me/courses/${courseId}/videos/${videoId1}/progress`)
       .send({ watched: false });
 
-    expect(res.status).toBe(200);
-    expect(res.body.data).toMatchObject({ videoId: videoId1, watched: false });
+    expect(res.status).toBe(204);
+
+    const progress = await getPrismaClient().userVideoProgress.findFirst({
+      where: { videoId: videoId1 },
+    });
+    expect(progress).toMatchObject({ watched: false });
   });
 
   it('accepts a partial update with only progressSecs', async () => {
@@ -256,8 +266,12 @@ describe('POST /me/courses/:id/videos/:videoId/progress', () => {
       .post(`/me/courses/${courseId}/videos/${videoId2}/progress`)
       .send({ progressSecs: 200 });
 
-    expect(res.status).toBe(200);
-    expect(res.body.data).toMatchObject({ videoId: videoId2, progressSecs: 200 });
+    expect(res.status).toBe(204);
+
+    const progress = await getPrismaClient().userVideoProgress.findFirst({
+      where: { videoId: videoId2 },
+    });
+    expect(progress).toMatchObject({ progressSecs: 200 });
   });
 
   it('returns 400 when body has no valid fields', async () => {
@@ -278,14 +292,14 @@ describe('POST /me/courses/:id/videos/:videoId/progress', () => {
     expect(res.body.success).toBe(false);
   });
 
-  it('returns 403 if user has no active subscription to the course', async () => {
+  it('returns 401 if user has no active subscription to the course', async () => {
     const res = await request(app)
       .post(`/me/courses/${unsubscribedCourseId}/videos/${videoId1}/progress`)
       .send({ watched: true });
 
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(401);
     expect(res.body.success).toBe(false);
-    expect(res.body.error).toBe('Forbidden');
+    expect(res.body.error).toBe('Unauthorized');
   });
 
   it('returns 404 if the video does not exist in the course', async () => {

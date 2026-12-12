@@ -6,7 +6,15 @@ An Express + Prisma API with PostgreSQL, structured in layers (routes → servic
 
 - Node.js 24+
 - Docker (for the local PostgreSQL instance)
-- A `.env` file with `DATABASE_URL` set, e.g.:
+- Environment files (both gitignored):
+  - `.env.dev` — development/test values (`DATABASE_URL` pointing at the local
+    Docker PostgreSQL, Clerk **test** keys). Loaded automatically by
+    `pnpm dev`, `pnpm e2e:server`, `pnpm db-seed` and hand-run Prisma CLI
+    commands (`prisma migrate`, `prisma studio`, …).
+  - `.env` — production values, used by `pnpm start` and local runs against
+    production. Railway deploys set these variables in the dashboard instead.
+
+  Both must define at least `DATABASE_URL`, e.g.:
   ```
   DATABASE_URL=postgresql://user:password@localhost:5432/mydb
   ```

@@ -18,7 +18,7 @@ const planData = {
     name: 'Pro',
     stripeProductId: 'prod_123',
     stripePriceId: 'price_123',
-    billingInterval: 'month' as const,
+    billingInterval: 'monthly' as const,
     pricePence: 999,
     isActive: true,
     thumbnail: 'https://example.com/thumb.jpg',
@@ -82,26 +82,52 @@ describe('POST /plans', () => {
         expect(res.body.success).toBe(false)
     })
 
-    it('accepts billingInterval month', async () => {
-        const createdPlan = { id: 'plan-uuid', name: 'Monthly Plan', billingInterval: 'month' }
+    it('accepts billingInterval monthly', async () => {
+        const createdPlan = { id: 'plan-uuid', name: 'Monthly Plan', billingInterval: 'monthly' }
         vi.mocked(planService.createPlan).mockResolvedValue(createdPlan as any)
 
         const res = await request(app).post('/plans').send({
             name: 'Monthly Plan',
-            billingInterval: 'month',
+            billingInterval: 'monthly',
         })
 
         expect(res.status).toBe(201)
         expect(res.body.success).toBe(true)
     })
 
-    it('accepts billingInterval year', async () => {
-        const createdPlan = { id: 'plan-uuid', name: 'Yearly Plan', billingInterval: 'year' }
+    it('accepts billingInterval yearly', async () => {
+        const createdPlan = { id: 'plan-uuid', name: 'Yearly Plan', billingInterval: 'yearly' }
         vi.mocked(planService.createPlan).mockResolvedValue(createdPlan as any)
 
         const res = await request(app).post('/plans').send({
             name: 'Yearly Plan',
-            billingInterval: 'year',
+            billingInterval: 'yearly',
+        })
+
+        expect(res.status).toBe(201)
+        expect(res.body.success).toBe(true)
+    })
+
+    it('accepts billingInterval daily', async () => {
+        const createdPlan = { id: 'plan-uuid', name: 'Daily Plan', billingInterval: 'daily' }
+        vi.mocked(planService.createPlan).mockResolvedValue(createdPlan as any)
+
+        const res = await request(app).post('/plans').send({
+            name: 'Daily Plan',
+            billingInterval: 'daily',
+        })
+
+        expect(res.status).toBe(201)
+        expect(res.body.success).toBe(true)
+    })
+
+    it('accepts billingInterval weekly', async () => {
+        const createdPlan = { id: 'plan-uuid', name: 'Weekly Plan', billingInterval: 'weekly' }
+        vi.mocked(planService.createPlan).mockResolvedValue(createdPlan as any)
+
+        const res = await request(app).post('/plans').send({
+            name: 'Weekly Plan',
+            billingInterval: 'weekly',
         })
 
         expect(res.status).toBe(201)

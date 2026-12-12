@@ -8,8 +8,10 @@ datasource db {
 }
 
 enum BillingInterval {
-  month
-  year
+  daily
+  weekly
+  monthly
+  yearly
 }
 
 enum SubscriptionStatus {

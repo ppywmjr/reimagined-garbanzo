@@ -5,7 +5,7 @@ info:
 
 http:
   method: GET
-  url: "{{reimagined-garbanzo-base-url}}/courses/6c57b8c3-d955-4952-9c9e-ebdad1fca67d"
+  url: "{{reimagined-garbanzo-base-url}}/courses/8a30ae0a-70d5-400d-8d0a-95e8cef420bf"
   headers:
     - name: x-internal-api-key
       value: "{{x-internal-api-key}}"
@@ -16,3 +16,4 @@ settings:
   timeout: 0
   followRedirects: true
   maxRedirects: 5
+  forwardAuthorizationHeader: true

@@ -49,7 +49,9 @@ router.get('/me/courses/:id/videos', async (req, res) => {
   const { userId } = getAuthWithBypass(req)
   const hasAccess = await userCoursesService.userHasAccessToCourse(userId!, parse.data)
   if (!hasAccess) {
-    return res.status(403).json({ success: false, error: 'Forbidden' })
+    // The front end redirects to its unauthorized-error page on 401, so a
+    // missing subscription is reported as 401 (matching the upstream mock).
+    return res.status(401).json({ success: false, error: 'Unauthorized' })
   }
   const { limit, offset } = paginationSchema.parse(req.query)
   const { videos, total } = await courseService.getCourseVideos(parse.data, userId!, limit, offset)
@@ -72,7 +74,7 @@ router.get('/me/courses/:id/videos/:videoId', async (req, res) => {
   const { userId } = getAuthWithBypass(req)
   const hasAccess = await userCoursesService.userHasAccessToCourse(userId!, parseCourseId.data)
   if (!hasAccess) {
-    return res.status(403).json({ success: false, error: 'Forbidden' })
+    return res.status(401).json({ success: false, error: 'Unauthorized' })
   }
   const video = await courseService.getCourseVideoById(parseCourseId.data, parseVideoId.data, userId!)
   if (!video) {
@@ -89,9 +91,9 @@ router.post('/me/subscriptions', async (req, res) => {
   }
   const result = await userSubscriptionService.createUserSubscription(userId!, parseBody.data.activationCode)
   if (!result.success) {
-    return res.status(400).json({ success: false, error: result.error })
+    return res.status(result.status).json({ success: false, error: result.error })
   }
-  res.status(201).json({ success: true, data: result.data })
+  res.status(201).json({ success: true })
 })
 
 router.post('/me/courses/:id/videos/:videoId/progress', async (req, res) => {
@@ -113,13 +115,15 @@ router.post('/me/courses/:id/videos/:videoId/progress', async (req, res) => {
   const { userId } = getAuthWithBypass(req)
   const hasAccess = await userCoursesService.userHasAccessToCourse(userId!, parseCourseId.data)
   if (!hasAccess) {
-    return res.status(403).json({ success: false, error: 'Forbidden' })
+    return res.status(401).json({ success: false, error: 'Unauthorized' })
   }
   const progress = await userVideoService.upsertVideoProgress(userId!, parseCourseId.data, parseVideoId.data, parseBody.data)
   if (!progress) {
     return res.status(404).json({ success: false, error: 'Video not found' })
   }
-  res.json({ success: true, data: progress })
+  // Contract: the front end fires this every 5 seconds while a video plays and
+  // only checks for a 2xx — respond 204 No Content (matching the upstream mock).
+  res.status(204).end()
 })
 
 export default router
