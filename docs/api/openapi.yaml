@@ -700,6 +700,33 @@ components:
           nullable: true
         sortOrder:
           type: integer
+        plans:
+          type: array
+          description: >-
+            Active plans linked to this course, with the commercial summary.
+            Empty when no active plan links to the course.
+          items:
+            $ref: '#/components/schemas/PlanSummary'
+
+    PlanSummary:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        pricePence:
+          type: integer
+          nullable: true
+        billingInterval:
+          type: string
+          enum: [daily, weekly, monthly, yearly]
+          nullable: true
+        isFree:
+          type: boolean
+        isActive:
+          type: boolean
 
     Video:
       type: object
