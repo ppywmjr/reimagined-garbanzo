@@ -5,10 +5,15 @@ import * as courseService from '../services/courseService.js'
 import * as userCoursesService from '../services/userCoursesService.js'
 import * as userVideoService from '../services/userVideoService.js'
 import * as userSubscriptionService from '../services/userSubscriptionService.js'
+import * as fulfillmentService from '../services/fulfillmentService.js'
 import { paginationSchema } from '../lib/validate.js'
 
 const CreateSubscriptionBody = z.object({
   activationCode: z.string().min(1),
+})
+
+const SyncSubscriptionsBody = z.object({
+  session_id: z.string().min(1).optional(),
 })
 
 const progressBodySchema = z
@@ -94,6 +99,32 @@ router.post('/me/subscriptions', async (req, res) => {
     return res.status(result.status).json({ success: false, error: result.error })
   }
   res.status(201).json({ success: true })
+})
+
+/**
+ * Reconciliation fallback: the frontend success page calls this right after
+ * checkout returns (with the Stripe session id from the success URL). It
+ * asks Stripe directly what the user paid for and grants any missing
+ * subscription, so access is active even if the webhook never arrived or
+ * failed. Without `session_id`, it reconciles all of the user's paid
+ * checkout sessions. Idempotent.
+ */
+router.post('/me/subscriptions/sync', async (req, res) => {
+  const { userId } = getAuthWithBypass(req)
+  const parseBody = SyncSubscriptionsBody.safeParse(req.body ?? {})
+  if (!parseBody.success) {
+    return res.status(400).json({ success: false, error: 'Invalid request body' })
+  }
+  try {
+    const { synced } = await fulfillmentService.syncUserSubscriptions(
+      userId!,
+      parseBody.data.session_id,
+    )
+    res.status(200).json({ success: true, data: { synced } })
+  } catch (err) {
+    console.error('[Sync] failed to reconcile subscriptions:', err)
+    res.status(502).json({ success: false, error: 'Could not verify your payment with Stripe' })
+  }
 })
 
 router.post('/me/courses/:id/videos/:videoId/progress', async (req, res) => {

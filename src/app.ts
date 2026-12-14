@@ -5,6 +5,7 @@ import planRoutes from './routes/planRoutes.js'
 import courseRoutes from './routes/courseRoutes.js'
 import meRoutes from './routes/meRoutes.js'
 import checkoutRoutes from './routes/checkoutRoutes.js'
+import { stripeWebhookHandler } from './routes/webhookRoutes.js'
 import { clerkMiddleware } from '@clerk/express'
 import { internalApiKey } from './middleware/internalApiKey.js'
 import { logger } from './middleware/logger.js'
@@ -27,6 +28,11 @@ if (process.env.NODE_ENV !== 'development' && process.env.NODE_ENV !== 'staging'
 
 // Any raw-body route (e.g. Stripe webhook) must be registered here,
 // before express.json() and before internalApiKey.
+app.post(
+  '/webhooks/stripe',
+  express.raw({ type: 'application/json' }),
+  stripeWebhookHandler,
+)
 
 app.use(express.json({ limit: '100kb' }))
 
