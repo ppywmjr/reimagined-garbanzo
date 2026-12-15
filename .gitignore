@@ -17,3 +17,5 @@ reports/
 
 # e2e runtime state (test container DB URL etc.) written by scripts/e2e/start-server.ts
 .e2e-runtime.json
+
+STRIPE_INTEGRATION_TODO.md
