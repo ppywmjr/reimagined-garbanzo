@@ -27,7 +27,38 @@ describe('POST /plans/:planId/subscribe', () => {
         expect(res.body).toEqual({
             checkoutUrl: 'https://checkout.example.com/123e4567-e89b-12d3-a456-426614174000',
         })
-        expect(checkoutService.createCheckoutUrl).toHaveBeenCalledWith(PLAN_ID)
+        expect(checkoutService.createCheckoutUrl).toHaveBeenCalledWith(PLAN_ID, 'user-123')
+    })
+
+    it('returns 422 when the plan is not purchasable online', async () => {
+        vi.mocked(getAuth).mockReturnValue({ userId: 'user-123', isAuthenticated: true } as any)
+        vi.mocked(checkoutService.createCheckoutUrl).mockResolvedValue({ notPurchasable: true })
+
+        const res = await request(app).post(`/plans/${PLAN_ID}/subscribe`)
+
+        expect(res.status).toBe(422)
+        expect(res.body.success).toBe(false)
+        expect(res.body.error).toContain('not available for purchase')
+    })
+
+    it('returns 503 when Stripe is not configured', async () => {
+        vi.mocked(getAuth).mockReturnValue({ userId: 'user-123', isAuthenticated: true } as any)
+        vi.mocked(checkoutService.createCheckoutUrl).mockResolvedValue({ stripeUnavailable: true })
+
+        const res = await request(app).post(`/plans/${PLAN_ID}/subscribe`)
+
+        expect(res.status).toBe(503)
+        expect(res.body.success).toBe(false)
+        expect(res.body.error).toBe('Payment service is unavailable')
+    })
+
+    it('returns 401 when authenticated but the userId is missing', async () => {
+        vi.mocked(getAuth).mockReturnValue({ userId: null, isAuthenticated: true } as any)
+
+        const res = await request(app).post(`/plans/${PLAN_ID}/subscribe`)
+
+        expect(res.status).toBe(401)
+        expect(checkoutService.createCheckoutUrl).not.toHaveBeenCalled()
     })
 
     it('returns 401 when the request is not authenticated', async () => {

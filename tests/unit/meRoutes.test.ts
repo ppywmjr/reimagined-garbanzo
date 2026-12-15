@@ -34,8 +34,97 @@ vi.mock('../../src/services/userSubscriptionService.js', () => ({
     createUserSubscription: vi.fn(),
 }))
 
+vi.mock('../../src/services/fulfillmentService.js', () => ({
+    syncUserSubscriptions: vi.fn(),
+}))
+
+import * as fulfillmentService from '../../src/services/fulfillmentService.js'
+
 const COURSE_ID = '123e4567-e89b-12d3-a456-426614174000'
 const VIDEO_ID = '987fcdeb-51a2-43d6-be46-716614174001'
+
+describe('POST /me/subscriptions/sync', () => {
+    const SESSION_ID = 'cs_test_123'
+
+    beforeEach(() => {
+        vi.clearAllMocks()
+    })
+
+    it('returns 401 when the request is not authenticated', async () => {
+        vi.mocked(getAuth).mockReturnValueOnce({ userId: null, isAuthenticated: false } as any)
+
+        const res = await request(app).post('/me/subscriptions/sync').send({})
+
+        expect(res.status).toBe(401)
+        expect(res.body).toEqual({ success: false, error: 'Unauthorized' })
+        expect(fulfillmentService.syncUserSubscriptions).not.toHaveBeenCalled()
+    })
+
+    it('reconciles with the given session id and returns the synced count', async () => {
+        vi.mocked(getAuth).mockReturnValue({ userId: 'user-123', isAuthenticated: true } as any)
+        vi.mocked(fulfillmentService.syncUserSubscriptions).mockResolvedValue({ synced: 1 })
+
+        const res = await request(app)
+            .post('/me/subscriptions/sync')
+            .send({ session_id: SESSION_ID })
+
+        expect(res.status).toBe(200)
+        expect(res.body).toEqual({ success: true, data: { synced: 1 } })
+        expect(fulfillmentService.syncUserSubscriptions).toHaveBeenCalledWith('user-123', SESSION_ID)
+    })
+
+    it('reconciles without a session id when the body is empty', async () => {
+        vi.mocked(getAuth).mockReturnValue({ userId: 'user-123', isAuthenticated: true } as any)
+        vi.mocked(fulfillmentService.syncUserSubscriptions).mockResolvedValue({ synced: 0 })
+
+        const res = await request(app).post('/me/subscriptions/sync').send({})
+
+        expect(res.status).toBe(200)
+        expect(res.body).toEqual({ success: true, data: { synced: 0 } })
+        expect(fulfillmentService.syncUserSubscriptions).toHaveBeenCalledWith('user-123', undefined)
+    })
+
+    it('accepts a request with no body at all', async () => {
+        vi.mocked(getAuth).mockReturnValue({ userId: 'user-123', isAuthenticated: true } as any)
+        vi.mocked(fulfillmentService.syncUserSubscriptions).mockResolvedValue({ synced: 0 })
+
+        const res = await request(app).post('/me/subscriptions/sync')
+
+        expect(res.status).toBe(200)
+        expect(res.body.success).toBe(true)
+    })
+
+    it('returns 400 for an invalid session_id type', async () => {
+        vi.mocked(getAuth).mockReturnValue({ userId: 'user-123', isAuthenticated: true } as any)
+
+        const res = await request(app).post('/me/subscriptions/sync').send({ session_id: 123 })
+
+        expect(res.status).toBe(400)
+        expect(res.body).toEqual({ success: false, error: 'Invalid request body' })
+        expect(fulfillmentService.syncUserSubscriptions).not.toHaveBeenCalled()
+    })
+
+    it('returns 400 for an empty session_id', async () => {
+        vi.mocked(getAuth).mockReturnValue({ userId: 'user-123', isAuthenticated: true } as any)
+
+        const res = await request(app).post('/me/subscriptions/sync').send({ session_id: '' })
+
+        expect(res.status).toBe(400)
+        expect(fulfillmentService.syncUserSubscriptions).not.toHaveBeenCalled()
+    })
+
+    it('returns 502 when reconciliation fails', async () => {
+        vi.mocked(getAuth).mockReturnValue({ userId: 'user-123', isAuthenticated: true } as any)
+        vi.mocked(fulfillmentService.syncUserSubscriptions).mockRejectedValue(new Error('stripe down'))
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+        const res = await request(app).post('/me/subscriptions/sync').send({ session_id: SESSION_ID })
+
+        expect(res.status).toBe(502)
+        expect(res.body).toEqual({ success: false, error: 'Could not verify your payment with Stripe' })
+        errSpy.mockRestore()
+    })
+})
 
 describe('meRoutes /me auth middleware', () => {
     it('returns 401 when the request is not authenticated', async () => {

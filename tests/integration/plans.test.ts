@@ -125,12 +125,15 @@ describe('POST /plans/:planId/subscribe', () => {
     await getPrismaClient().plan.deleteMany({ where: { name: 'Subscribable Plan' } });
   });
 
-  it('returns 200 with a checkout URL for an existing active plan', async () => {
+  it('returns 422 for an active plan without a Stripe price (not purchasable online)', async () => {
+    // The plan above has no stripePriceId, so checkout cannot create a
+    // Stripe session for it. The 200 path (real Checkout Session creation)
+    // is covered by the mocked unit tests in tests/unit/checkoutService.test.ts.
     const res = await request(app).post(`/plans/${planId}/subscribe`);
 
-    expect(res.status).toBe(200);
-    expect(res.body.checkoutUrl).toContain(planId);
-    expect(res.body.success).toBeUndefined();
+    expect(res.status).toBe(422);
+    expect(res.body.success).toBe(false);
+    expect(res.body.error).toContain('not available for purchase');
   });
 
   it('returns 404 for an unknown plan', async () => {
