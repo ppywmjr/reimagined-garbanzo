@@ -15,7 +15,9 @@ import type Stripe from 'stripe'
 
 const CLERK_USER_ID = 'user_123'
 const PLAN_ID = 'plan-uuid'
-const DB_USER = { id: 'db-user', stripeCustomerId: 'cus_1' }
+// Deliberately different from the session's customer id so tests can prove
+// which one wins when populating the subscription row
+const DB_USER = { id: 'db-user', stripeCustomerId: 'cus_db' }
 
 const mockUserFindUnique = vi.fn()
 const mockUserCreate = vi.fn()
@@ -89,6 +91,30 @@ describe('fulfillCheckoutSession', () => {
     expect(mockSubscriptionCreate).toHaveBeenCalled()
   })
 
+  it('ignores sessions missing only the plan id', async () => {
+    const result = await fulfillCheckoutSession(
+      paidSession({ metadata: { clerkUserId: CLERK_USER_ID } }),
+    )
+    expect(result).toEqual({ fulfilled: false, reason: 'missing_metadata' })
+    expect(mockSubscriptionCreate).not.toHaveBeenCalled()
+  })
+
+  it('ignores sessions missing only the clerk user id', async () => {
+    const result = await fulfillCheckoutSession(
+      paidSession({ metadata: { planId: PLAN_ID }, client_reference_id: null }),
+    )
+    expect(result).toEqual({ fulfilled: false, reason: 'missing_metadata' })
+    expect(mockSubscriptionCreate).not.toHaveBeenCalled()
+  })
+
+  it('falls back to client_reference_id when metadata is entirely absent', async () => {
+    const result = await fulfillCheckoutSession(
+      paidSession({ metadata: undefined, client_reference_id: CLERK_USER_ID }),
+    )
+    // planId is also missing from metadata, so this must not fulfil
+    expect(result).toEqual({ fulfilled: false, reason: 'missing_metadata' })
+  })
+
   it('ignores sessions whose plan no longer exists', async () => {
     mockPlanFindUnique.mockResolvedValue(null)
     const result = await fulfillCheckoutSession(paidSession())
@@ -109,6 +135,17 @@ describe('fulfillCheckoutSession', () => {
         currentPeriodEnd: null,
       },
     })
+  })
+
+  it('uses the user\'s stored Stripe customer when the session has no string customer', async () => {
+    const result = await fulfillCheckoutSession(paidSession({ customer: { id: 'cus_obj' } }))
+
+    expect(result).toEqual({ fulfilled: true })
+    expect(mockSubscriptionCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ stripeCustomerId: 'cus_db' }),
+      }),
+    )
   })
 
   it('is idempotent when an active subscription already exists', async () => {
@@ -164,9 +201,39 @@ describe('syncUserSubscriptions', () => {
     const result = await syncUserSubscriptions(CLERK_USER_ID)
     expect(result).toEqual({ synced: 1 })
     expect(mockSessionsList).toHaveBeenCalledWith({
-      customer: 'cus_1',
+      customer: 'cus_db',
       status: 'complete',
       limit: 100,
     })
+  })
+
+  it('does not count already-subscribed sessions in the synced total', async () => {
+    mockUserFindUnique.mockResolvedValue(DB_USER)
+    mockSubscriptionFindFirst.mockResolvedValue({ id: 'sub-existing' })
+    mockSessionsList.mockResolvedValue({ data: [paidSession()] })
+
+    const result = await syncUserSubscriptions(CLERK_USER_ID)
+
+    expect(result).toEqual({ synced: 0 })
+    expect(mockSubscriptionCreate).not.toHaveBeenCalled()
+  })
+
+  it('falls back to client_reference_id for the ownership check when metadata lacks the user id', async () => {
+    mockSessionsRetrieve.mockResolvedValue(
+      paidSession({ metadata: { planId: PLAN_ID }, client_reference_id: CLERK_USER_ID }),
+    )
+    const result = await syncUserSubscriptions(CLERK_USER_ID, 'cs_test_1')
+    // ownership resolved via client_reference_id, so fulfilment proceeds
+    expect(result).toEqual({ synced: 1 })
+    expect(mockSubscriptionCreate).toHaveBeenCalledTimes(1)
+  })
+
+  it('refuses when metadata lacks the user id and client_reference_id belongs to someone else', async () => {
+    mockSessionsRetrieve.mockResolvedValue(
+      paidSession({ metadata: { planId: PLAN_ID }, client_reference_id: 'other-user' }),
+    )
+    const result = await syncUserSubscriptions(CLERK_USER_ID, 'cs_test_1')
+    expect(result).toEqual({ synced: 0 })
+    expect(mockSubscriptionCreate).not.toHaveBeenCalled()
   })
 })

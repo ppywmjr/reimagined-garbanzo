@@ -127,6 +127,44 @@ describe('createCheckoutUrl', () => {
     expect(mockSessionsCreate.mock.calls[0][0].customer).toBe('cus_new')
   })
 
+  it('strips trailing slashes from DOMAIN when building URLs', async () => {
+    process.env.DOMAIN = 'https://example.vercel.app/'
+    applyMocks({ id: PLAN_ID, isActive: true, stripePriceId: PRICE_ID })
+    mockUserFindUnique.mockResolvedValue({ id: 'db-user', stripeCustomerId: CUSTOMER_ID, email: 'a@b.c' })
+    mockSessionsCreate.mockResolvedValue({ id: 'cs_test_4', url: 'https://checkout.stripe.com/pay/cs_test_4' })
+
+    await createCheckoutUrl(PLAN_ID, CLERK_USER_ID)
+
+    const params = mockSessionsCreate.mock.calls[0][0]
+    expect(params.success_url).toBe('https://example.vercel.app/checkout/success?session_id={CHECKOUT_SESSION_ID}')
+    expect(params.cancel_url).toBe('https://example.vercel.app/checkout/cancel')
+  })
+
+  it('falls back to localhost when DOMAIN is not set', async () => {
+    delete process.env.DOMAIN
+    applyMocks({ id: PLAN_ID, isActive: true, stripePriceId: PRICE_ID })
+    mockUserFindUnique.mockResolvedValue({ id: 'db-user', stripeCustomerId: CUSTOMER_ID, email: 'a@b.c' })
+    mockSessionsCreate.mockResolvedValue({ id: 'cs_test_5', url: 'https://checkout.stripe.com/pay/cs_test_5' })
+
+    await createCheckoutUrl(PLAN_ID, CLERK_USER_ID)
+
+    const params = mockSessionsCreate.mock.calls[0][0]
+    expect(params.success_url).toBe('http://localhost:3000/checkout/success?session_id={CHECKOUT_SESSION_ID}')
+  })
+
+  it('creates a customer without email and without persisting when the user is unknown', async () => {
+    applyMocks({ id: PLAN_ID, isActive: true, stripePriceId: PRICE_ID })
+    mockUserFindUnique.mockResolvedValue(null)
+    mockCustomersCreate.mockResolvedValue({ id: 'cus_new' })
+    mockSessionsCreate.mockResolvedValue({ id: 'cs_test_6', url: 'https://checkout.stripe.com/pay/cs_test_6' })
+
+    const result = await createCheckoutUrl(PLAN_ID, CLERK_USER_ID)
+
+    expect(result).toEqual({ checkoutUrl: 'https://checkout.stripe.com/pay/cs_test_6' })
+    expect(mockCustomersCreate).toHaveBeenCalledWith({ metadata: { clerkUserId: CLERK_USER_ID } })
+    expect(mockUserUpdate).not.toHaveBeenCalled()
+  })
+
   it('throws when Stripe returns a session without a URL', async () => {
     applyMocks({ id: PLAN_ID, isActive: true, stripePriceId: PRICE_ID })
     mockUserFindUnique.mockResolvedValue({ id: 'db-user', stripeCustomerId: CUSTOMER_ID, email: 'a@b.c' })

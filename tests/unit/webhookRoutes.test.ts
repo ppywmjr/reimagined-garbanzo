@@ -87,6 +87,7 @@ describe('POST /webhooks/stripe', () => {
     mockConstructEvent.mockImplementation(() => {
       throw new Error('signature mismatch')
     })
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
 
     const res = await request(buildApp())
       .post('/webhooks/stripe')
@@ -95,17 +96,49 @@ describe('POST /webhooks/stripe', () => {
       .send(Buffer.from('{}'))
 
     expect(res.status).toBe(400)
+    expect(res.body).toEqual({ error: 'Invalid signature' })
+    expect(errSpy).toHaveBeenCalled()
+    errSpy.mockRestore()
     expect(mockWebhookCreate).not.toHaveBeenCalled()
+  })
+
+  it('returns 400 when the stripe-signature header is missing', async () => {
+    const res = await request(buildApp())
+      .post('/webhooks/stripe')
+      .set('Content-Type', 'application/json')
+      .send(Buffer.from('{}'))
+
+    expect(res.status).toBe(400)
+    expect(res.body).toEqual({ error: 'Missing signature or raw body' })
+    expect(mockConstructEvent).not.toHaveBeenCalled()
+  })
+
+  it('returns 400 when the body was not parsed as raw bytes', async () => {
+    // A content type no body parser handles -> req.body is not a Buffer, so
+    // signature verification is skipped with a 400
+    const res = await request(buildApp())
+      .post('/webhooks/stripe')
+      .set('Content-Type', 'text/plain')
+      .set('stripe-signature', 'sig')
+      .send('not json')
+
+    expect(res.status).toBe(400)
+    expect(res.body).toEqual({ error: 'Missing signature or raw body' })
+    expect(mockConstructEvent).not.toHaveBeenCalled()
   })
 
   it('returns 500 when STRIPE_WEBHOOK_SECRET is not configured', async () => {
     delete process.env.STRIPE_WEBHOOK_SECRET
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     const res = await request(buildApp())
       .post('/webhooks/stripe')
       .set('Content-Type', 'application/json')
       .set('stripe-signature', 'sig')
       .send(Buffer.from('{}'))
     expect(res.status).toBe(500)
+    expect(res.body).toEqual({ error: 'Webhook not configured' })
+    expect(errSpy).toHaveBeenCalled()
+    errSpy.mockRestore()
   })
 
   it('fulfils checkout.session.completed and marks the event processed', async () => {
@@ -118,12 +151,60 @@ describe('POST /webhooks/stripe', () => {
       .send(Buffer.from('{}'))
 
     expect(res.status).toBe(200)
+    expect(res.body).toEqual({ received: true })
     expect(mockFulfill).toHaveBeenCalledTimes(1)
+    expect(mockWebhookCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          stripeEventId: 'evt_1',
+          eventType: 'checkout.session.completed',
+          status: 'pending',
+        }),
+      }),
+    )
+    expect(mockWebhookUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { stripeEventId: 'evt_1' },
+        data: expect.objectContaining({ status: 'processed' }),
+      }),
+    )
+  })
+
+  it('acknowledges (200) non-fulfillable checkouts without marking them failed', async () => {
+    mockConstructEvent.mockReturnValue(stripeEvent())
+    mockFulfill.mockResolvedValue({ fulfilled: false, reason: 'not_paid' })
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    const res = await request(buildApp())
+      .post('/webhooks/stripe')
+      .set('Content-Type', 'application/json')
+      .set('stripe-signature', 'sig')
+      .send(Buffer.from('{}'))
+
+    expect(res.status).toBe(200)
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('not fulfilled: not_paid'))
     expect(mockWebhookUpdate).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ status: 'processed' }),
       }),
     )
+    warnSpy.mockRestore()
+  })
+
+  it('does not warn for already-subscribed outcomes', async () => {
+    mockConstructEvent.mockReturnValue(stripeEvent())
+    mockFulfill.mockResolvedValue({ fulfilled: true, reason: 'already_subscribed' })
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    const res = await request(buildApp())
+      .post('/webhooks/stripe')
+      .set('Content-Type', 'application/json')
+      .set('stripe-signature', 'sig')
+      .send(Buffer.from('{}'))
+
+    expect(res.status).toBe(200)
+    expect(warnSpy).not.toHaveBeenCalled()
+    warnSpy.mockRestore()
   })
 
   it('acknowledges duplicate deliveries of processed events without reprocessing', async () => {
@@ -139,6 +220,37 @@ describe('POST /webhooks/stripe', () => {
 
     expect(res.status).toBe(200)
     expect(res.body).toEqual({ received: true, duplicate: true })
+    expect(mockWebhookFindUnique).toHaveBeenCalledWith({ where: { stripeEventId: 'evt_1' } })
+    expect(mockFulfill).not.toHaveBeenCalled()
+  })
+
+  it('reprocesses when the stored event record is missing', async () => {
+    mockConstructEvent.mockReturnValue(stripeEvent())
+    mockWebhookCreate.mockRejectedValue(p2002Error())
+    mockWebhookFindUnique.mockResolvedValue(null)
+
+    const res = await request(buildApp())
+      .post('/webhooks/stripe')
+      .set('Content-Type', 'application/json')
+      .set('stripe-signature', 'sig')
+      .send(Buffer.from('{}'))
+
+    // No record to compare against — fall through and process the event
+    expect(res.status).toBe(200)
+    expect(mockFulfill).toHaveBeenCalledTimes(1)
+  })
+
+  it('rethrows non-duplicate database errors', async () => {
+    mockConstructEvent.mockReturnValue(stripeEvent())
+    mockWebhookCreate.mockRejectedValue(new Error('connection lost'))
+
+    const res = await request(buildApp())
+      .post('/webhooks/stripe')
+      .set('Content-Type', 'application/json')
+      .set('stripe-signature', 'sig')
+      .send(Buffer.from('{}'))
+
+    expect(res.status).toBe(500)
     expect(mockFulfill).not.toHaveBeenCalled()
   })
 
@@ -168,8 +280,10 @@ describe('POST /webhooks/stripe', () => {
       .send(Buffer.from('{}'))
 
     expect(res.status).toBe(500)
+    expect(res.body).toEqual({ error: 'Processing failed' })
     expect(mockWebhookUpdateMany).toHaveBeenCalledWith(
       expect.objectContaining({
+        where: { stripeEventId: 'evt_1' },
         data: { status: 'failed' },
       }),
     )
@@ -177,6 +291,7 @@ describe('POST /webhooks/stripe', () => {
 
   it('acknowledges unhandled event types without fulfilment', async () => {
     mockConstructEvent.mockReturnValue(stripeEvent({ type: 'customer.created' }))
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
 
     const res = await request(buildApp())
       .post('/webhooks/stripe')
@@ -186,5 +301,7 @@ describe('POST /webhooks/stripe', () => {
 
     expect(res.status).toBe(200)
     expect(mockFulfill).not.toHaveBeenCalled()
+    expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('unhandled event type: customer.created'))
+    logSpy.mockRestore()
   })
 })
