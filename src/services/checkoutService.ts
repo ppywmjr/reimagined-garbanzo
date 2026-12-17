@@ -13,21 +13,35 @@ export type CheckoutResult =
   | { stripeUnavailable: true }
 
 /**
- * Ensures the user has a Stripe customer and returns its id, creating the
- * Stripe customer (and persisting it on the User row) if needed.
+ * Emails created for placeholder users (fulfillment's ensureUser) are not
+ * real addresses — never prefill them into Stripe Checkout.
  */
-async function ensureStripeCustomer(clerkUserId: string): Promise<string> {
+function prefillableEmail(email: string | null | undefined): string | undefined {
+  return email && !email.endsWith('.placeholder') ? email : undefined
+}
+
+/**
+ * Ensures the user has a Stripe customer and returns its id, creating the
+ * Stripe customer (and persisting it on the User row) if needed. Also returns
+ * the user's current email (when real) for prefilling the Checkout form —
+ * the Stripe customer is only stamped at creation, so this uses the latest
+ * value from the DB rather than whatever the customer record holds.
+ */
+async function ensureStripeCustomer(
+  clerkUserId: string,
+): Promise<{ customerId: string; email?: string }> {
   const db = getPrismaClient()
   const user = await db.user.findUnique({ where: { clerkUserId } })
+  const email = prefillableEmail(user?.email)
 
   if (user?.stripeCustomerId) {
-    return user.stripeCustomerId
+    return { customerId: user.stripeCustomerId, email }
   }
 
   const stripe = getStripeClient()
   const customer = await stripe.customers.create({
     metadata: { clerkUserId },
-    ...(user?.email ? { email: user.email } : {}),
+    ...(email ? { email } : {}),
   })
 
   if (user) {
@@ -37,7 +51,7 @@ async function ensureStripeCustomer(clerkUserId: string): Promise<string> {
     })
   }
 
-  return customer.id
+  return { customerId: customer.id, email }
 }
 
 /**
@@ -77,7 +91,7 @@ export async function createCheckoutUrl(
   }
 
   const stripe = getStripeClient()
-  const customerId = await ensureStripeCustomer(clerkUserId)
+  const { customerId, email } = await ensureStripeCustomer(clerkUserId)
 
   const session = await stripe.checkout.sessions.create({
     // --- sample_only parameters (real values) ---
@@ -88,6 +102,9 @@ export async function createCheckoutUrl(
     client_reference_id: clerkUserId,
     metadata: { clerkUserId, planId: plan.id },
     customer: customerId,
+    // Prepopulate the email field with the current DB email (matching does
+    // not depend on it — this only affects the receipt/billing contact).
+    ...(email ? { customer_email: email } : {}),
     // --- fixed_by_ui parameters (configured in Checkout Studio) ---
     billing_address_collection: 'auto',
     phone_number_collection: { enabled: false },

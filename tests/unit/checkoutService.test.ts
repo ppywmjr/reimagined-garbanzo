@@ -106,6 +106,43 @@ describe('createCheckoutUrl', () => {
     expect(params.payment_method_collection).toBeUndefined()
   })
 
+  it('prefills the checkout email from the current DB email', async () => {
+    applyMocks({ id: PLAN_ID, isActive: true, stripePriceId: PRICE_ID })
+    mockUserFindUnique.mockResolvedValue({ id: 'db-user', stripeCustomerId: CUSTOMER_ID, email: 'current@b.c' })
+    mockSessionsCreate.mockResolvedValue({ id: 'cs_test_email', url: 'https://checkout.stripe.com/pay/cs_test_email' })
+
+    await createCheckoutUrl(PLAN_ID, CLERK_USER_ID)
+
+    const params = mockSessionsCreate.mock.calls[0][0]
+    expect(params.customer).toBe(CUSTOMER_ID)
+    expect(params.customer_email).toBe('current@b.c')
+  })
+
+  it('does not prefill a placeholder email', async () => {
+    applyMocks({ id: PLAN_ID, isActive: true, stripePriceId: PRICE_ID })
+    mockUserFindUnique.mockResolvedValue({
+      id: 'db-user',
+      stripeCustomerId: CUSTOMER_ID,
+      email: `${CLERK_USER_ID}@users.noreply.placeholder`,
+    })
+    mockSessionsCreate.mockResolvedValue({ id: 'cs_test_ph', url: 'https://checkout.stripe.com/pay/cs_test_ph' })
+
+    await createCheckoutUrl(PLAN_ID, CLERK_USER_ID)
+
+    const params = mockSessionsCreate.mock.calls[0][0]
+    expect(params.customer_email).toBeUndefined()
+  })
+
+  it('does not prefill an email when the user has none', async () => {
+    applyMocks({ id: PLAN_ID, isActive: true, stripePriceId: PRICE_ID })
+    mockUserFindUnique.mockResolvedValue({ id: 'db-user', stripeCustomerId: CUSTOMER_ID, email: null })
+    mockSessionsCreate.mockResolvedValue({ id: 'cs_test_noemail', url: 'https://checkout.stripe.com/pay/cs_test_noemail' })
+
+    await createCheckoutUrl(PLAN_ID, CLERK_USER_ID)
+
+    expect(mockSessionsCreate.mock.calls[0][0].customer_email).toBeUndefined()
+  })
+
   it('creates and persists a Stripe customer when the user has none', async () => {
     applyMocks({ id: PLAN_ID, isActive: true, stripePriceId: PRICE_ID })
     mockUserFindUnique.mockResolvedValue({ id: 'db-user', stripeCustomerId: null, email: 'a@b.c' })
