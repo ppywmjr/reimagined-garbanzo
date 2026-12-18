@@ -303,6 +303,9 @@ describe('getCourseVideos', () => {
             const { videos } = await getCourseVideos('course_1', null, 10, 0)
 
             expect(videos.map((v) => v.isLocked)).toEqual([true, false])
+            // locked videos never expose their URL; the teaser keeps its own
+            expect(videos[0].url).toBeNull()
+            expect(videos[1].url).toBe('https://example.com/v1')
             expect(userHasAccessToCourse).not.toHaveBeenCalled()
         })
 
@@ -314,6 +317,7 @@ describe('getCourseVideos', () => {
             const { videos } = await getCourseVideos('course_1', null, 10, 0)
 
             expect(videos.every((v) => v.isLocked === false)).toBe(true)
+            expect(videos.every((v) => v.url === 'https://example.com/v1')).toBe(true)
         })
 
         it('unlocks every video for a signed-in user with course access', async () => {
@@ -325,6 +329,7 @@ describe('getCourseVideos', () => {
             const { videos } = await getCourseVideos('course_1', 'clerk_123', 10, 0)
 
             expect(videos.every((v) => v.isLocked === false)).toBe(true)
+            expect(videos.every((v) => v.url === 'https://example.com/v1')).toBe(true)
             expect(userHasAccessToCourse).toHaveBeenCalledWith('clerk_123', 'course_1')
         })
 
@@ -337,6 +342,8 @@ describe('getCourseVideos', () => {
             const { videos } = await getCourseVideos('course_1', 'clerk_123', 10, 0)
 
             expect(videos.every((v) => v.isLocked === true)).toBe(true)
+            // no URLs leak for content the caller cannot watch
+            expect(videos.every((v) => v.url === null)).toBe(true)
         })
     })
 })

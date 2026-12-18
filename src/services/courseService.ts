@@ -160,6 +160,11 @@ export async function getCourseById(id: string) {
  * - the course is free (everyone), or
  * - the caller has an active subscription covering the course, or
  * - the video is the course's teaser video (free sample for everyone).
+ *
+ * Locked videos are returned with `url: null` — the listing carries only the
+ * preview metadata (title/thumbnail). The raw video URL must never leave the
+ * server for content the caller cannot watch, or the isLocked flag would be
+ * advisory only.
  */
 export async function getCourseVideos(courseId: string, clerkUserId: string | null, limit: number, offset: number) {
   const db = getPrismaClient()
@@ -192,10 +197,14 @@ export async function getCourseVideos(courseId: string, clerkUserId: string | nu
     course.isFree || hasCourseAccess || videoId === course.teaserVideoId
 
   return {
-    videos: courseVideos.map(({ video }) => ({
-      ...mapVideoResult(video),
-      isLocked: !isUnlocked(video.id),
-    })),
+    videos: courseVideos.map(({ video }) => {
+      const locked = !isUnlocked(video.id)
+      return {
+        ...mapVideoResult(video),
+        url: locked ? null : video.url,
+        isLocked: locked,
+      }
+    }),
     total,
   }
 }
