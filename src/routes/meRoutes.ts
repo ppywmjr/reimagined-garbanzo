@@ -59,7 +59,11 @@ router.get('/me/courses/:id/videos', async (req, res) => {
     return res.status(401).json({ success: false, error: 'Unauthorized' })
   }
   const { limit, offset } = paginationSchema.parse(req.query)
-  const { videos, total } = await courseService.getCourseVideos(parse.data, userId!, limit, offset)
+  const result = await courseService.getCourseVideos(parse.data, userId!, limit, offset)
+  if (!result) {
+    return res.status(404).json({ success: false, error: 'Course not found' })
+  }
+  const { videos, total } = result
   res.json({
     success: true,
     data: videos,

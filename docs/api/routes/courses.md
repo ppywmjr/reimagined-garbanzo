@@ -32,6 +32,13 @@ curl "http://localhost:3000/courses?limit=10&offset=0"
       "description": "Learn the basics of video production",
       "thumbnail": "https://example.com/thumb1.jpg",
       "sortOrder": 0,
+      "isFree": false,
+      "teaserVideo": {
+        "id": "c3d4e5f6-a7b8-9012-cdef-123456789012",
+        "title": "Getting Started",
+        "url": "https://youtube.com/watch?v=abc123",
+        "thumbnail": "https://example.com/thumb.jpg"
+      },
       "plans": [
         {
           "id": "e5f6a7b8-c9d0-1234-efab-567890abcdef",
@@ -63,6 +70,9 @@ curl "http://localhost:3000/courses?limit=10&offset=0"
 
 **Notes**:
 - Only published courses (`is_published = true`) are returned.
+- `isFree` marks courses that are entirely watchable without a subscription.
+- `teaserVideo` is the course's free sample video (watchable without a
+  subscription on otherwise paid courses), or `null` when none is set.
 - Each course carries a `plans` array: the **active** plans linked to it, with
   the commercial summary (`id`, `name`, `pricePence`, `billingInterval`,
   `isFree`, `isActive`). Pricing belongs to plans - a course linked to several
@@ -100,6 +110,13 @@ curl http://localhost:3000/courses/a1b2c3d4-e5f6-7890-abcd-ef1234567890
     "description": "Learn the basics of video production",
     "thumbnail": "https://example.com/thumb1.jpg",
     "sortOrder": 0,
+    "isFree": false,
+    "teaserVideo": {
+      "id": "c3d4e5f6-a7b8-9012-cdef-123456789012",
+      "title": "Getting Started",
+      "url": "https://youtube.com/watch?v=abc123",
+      "thumbnail": "https://example.com/thumb.jpg"
+    },
     "plans": [
       {
         "id": "e5f6a7b8-c9d0-1234-efab-567890abcdef",
@@ -139,10 +156,19 @@ public syllabus, and clients should hide subscribe actions in that case.
 
 ## GET /courses/:id/videos
 
-Get all videos in a course with pagination. Includes user's watch progress if authenticated.
+Get all videos in a course with pagination. Includes user's watch progress if authenticated. Each video carries an `isLocked` flag computed from entitlement.
 
 ### Authentication
 - **Optional**: Clerk JWT token for personalized progress data
+
+### Access rules (`isLocked`)
+
+A video is unlocked (`isLocked: false`) when any of the following holds:
+- the course `isFree` — every video is unlocked for everyone;
+- the caller has an active subscription covering the course;
+- the video is the course's `teaserVideo` — free sample, unlocked for everyone.
+
+Otherwise the video is locked (`isLocked: true`).
 
 ### Path Parameters
 
@@ -269,6 +295,102 @@ curl -H "Authorization: Bearer <clerk-jwt-token>" \
     "offset": 0,
     "hasMore": false
   }
+}
+```
+
+## GET /courses/:id/videos/:videoId
+
+Public read of a single course video, used by the watch page for logged-out visitors. Serves the video only when it is free to watch: any video on a free course, or a paid course's teaser video. Progress fields are never returned — progress tracking requires authentication.
+
+### Authentication
+- **Not required** (public endpoint)
+
+### Path Parameters
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `id` | UUID | Course's database ID |
+| `videoId` | UUID | Video's database ID |
+
+### Success Response (200 OK)
+
+```json
+{
+  "success": true,
+  "data": {
+    "id": "c3d4e5f6-a7b8-9012-cdef-123456789012",
+    "title": "Getting Started",
+    "url": "https://youtube.com/watch?v=abc123",
+    "thumbnail": "https://example.com/thumb.jpg"
+  }
+}
+```
+
+### Error Responses
+
+**400 Bad Request** - Invalid course or video UUID format.
+
+**404 Not Found** - Course doesn't exist / is not published, or the video is not part of the course:
+```json
+{
+  "success": false,
+  "error": "Video not found"
+}
+```
+
+**403 Forbidden** - Video exists in the course but requires a subscription:
+```json
+{
+  "success": false,
+  "error": "Video is not available without a subscription"
+}
+```
+
+## POST /courses
+
+Create a course.
+
+### Authentication
+- **Required**: Clerk JWT of a super admin **and** the internal API key. Non-admins get **403**; missing session gets **401**.
+
+### Request Body
+
+```typescript
+{
+  title: string;              // 1-200 chars
+  description?: string;
+  thumbnail?: string;         // URL
+  sortOrder?: number;         // integer >= 0, default 0
+  isPublished?: boolean;      // default false
+  isFree?: boolean;           // default false
+}
+```
+
+A teaser video cannot be set at creation (the course has no videos yet) — link videos first, then set `teaserVideoId` via PATCH.
+
+## PATCH /courses/:id
+
+Update a course. Admin-gated like POST.
+
+### Request Body
+
+```typescript
+{
+  title?: string;
+  description?: string;
+  thumbnail?: string;
+  sortOrder?: number;
+  isPublished?: boolean;
+  isFree?: boolean;
+  teaserVideoId?: string | null;  // UUID of a video in this course; null clears
+}
+```
+
+`teaserVideoId` must reference a video linked to this course, otherwise **400**:
+```json
+{
+  "success": false,
+  "error": "Teaser video must belong to this course"
 }
 ```
 

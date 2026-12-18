@@ -1,4 +1,4 @@
-import { vi, describe, it, expect } from 'vitest'
+import { vi, describe, it, expect, beforeEach } from 'vitest'
 import type { SessionAuthObject } from '@clerk/express'
 import app from '../../src/app.js'
 import * as courseService from '../../src/services/courseService.js'
@@ -9,8 +9,14 @@ vi.mock('../../src/services/courseService.js', () => ({
     getCourseById: vi.fn(),
     getCourseVideos: vi.fn(),
     getCourseVideoById: vi.fn(),
+    getPublicCourseVideo: vi.fn(),
+    isVideoInCourse: vi.fn(),
     createCourse: vi.fn(),
     patchCourse: vi.fn(),
+}))
+
+vi.mock('../../src/services/userService.js', () => ({
+    isSuperAdmin: vi.fn(),
 }))
 
 vi.mock('@clerk/express', () => ({
@@ -19,8 +25,18 @@ vi.mock('@clerk/express', () => ({
 }))
 
 const { getAuth } = await import('@clerk/express')
+const { isSuperAdmin } = await import('../../src/services/userService.js')
 
 const COURSE_ID = '123e4567-e89b-12d3-a456-426614174000'
+const VIDEO_ID = '223e4567-e89b-12d3-a456-426614174000'
+
+beforeEach(() => {
+    vi.clearAllMocks()
+    // Default: an authenticated super admin, so admin-gated routes proceed.
+    vi.mocked(getAuth).mockReturnValue({ userId: 'admin-clerk', isAuthenticated: true } as unknown as SessionAuthObject)
+    vi.mocked(isSuperAdmin).mockResolvedValue(true)
+    vi.mocked(courseService.isVideoInCourse).mockResolvedValue(true)
+})
 
 describe('POST /courses', () => {
     it('creates a course and returns 201 on success', async () => {
@@ -153,6 +169,32 @@ describe('POST /courses', () => {
 
         expect(res.status).toBe(201)
         expect(res.body.data.isPublished).toBe(false)
+    })
+
+    it('accepts isFree true and passes it to the service', async () => {
+        const createdCourse = { id: 'course-uuid', title: 'Free Course', description: null, thumbnail: null, sortOrder: 0, isPublished: false, isFree: true, createdAt: new Date(), updatedAt: new Date() }
+        vi.mocked(courseService.createCourse).mockResolvedValue(createdCourse as any)
+
+        const res = await request(app).post('/courses').send({
+            title: 'Free Course',
+            isFree: true,
+        })
+
+        expect(res.status).toBe(201)
+        expect(courseService.createCourse).toHaveBeenCalledWith(
+            expect.objectContaining({ title: 'Free Course', isFree: true }),
+        )
+    })
+
+    it('defaults isFree to false', async () => {
+        const createdCourse = { id: 'course-uuid', title: 'Paid Course', description: null, thumbnail: null, sortOrder: 0, isPublished: false, isFree: false, createdAt: new Date(), updatedAt: new Date() }
+        vi.mocked(courseService.createCourse).mockResolvedValue(createdCourse as any)
+
+        await request(app).post('/courses').send({ title: 'Paid Course' })
+
+        expect(courseService.createCourse).toHaveBeenCalledWith(
+            expect.objectContaining({ isFree: false }),
+        )
     })
 })
 
@@ -335,7 +377,7 @@ describe('GET /courses/:id/videos', () => {
     it('supports custom pagination query params', async () => {
         const mockAuth = { userId: 'user-123' } as unknown as SessionAuthObject
         vi.mocked(getAuth).mockReturnValue(mockAuth)
-        const videos: Array<{ id: string; title: string; url: string; thumbnail: string; watched: boolean; progressSecs: number }> = []
+        const videos: Array<{ id: string; title: string; url: string; thumbnail: string; watched: boolean; progressSecs: number; isLocked: boolean }> = []
         vi.mocked(courseService.getCourseVideos).mockResolvedValue({ videos, total: 100 })
 
         const res = await request(app).get(`/courses/${COURSE_ID}/videos?limit=5&offset=10`)
@@ -531,5 +573,159 @@ describe('PATCH /courses/:id', () => {
         const res = await request(app).patch('/courses/%40%23%24').send({ title: 'Test' })
 
         expect(res.status).toBe(400)
+    })
+})
+describe('admin gating for content management routes', () => {
+    it('POST /courses returns 401 when not authenticated', async () => {
+        vi.mocked(getAuth).mockReturnValue({ userId: null, isAuthenticated: false } as unknown as SessionAuthObject)
+
+        const res = await request(app).post('/courses').send({ title: 'Sneaky Course' })
+
+        expect(res.status).toBe(401)
+        expect(courseService.createCourse).not.toHaveBeenCalled()
+    })
+
+    it('POST /courses returns 403 when the caller is not a super admin', async () => {
+        vi.mocked(isSuperAdmin).mockResolvedValue(false)
+
+        const res = await request(app).post('/courses').send({ title: 'Sneaky Course' })
+
+        expect(res.status).toBe(403)
+        expect(res.body).toEqual({ success: false, error: 'Forbidden' })
+        expect(courseService.createCourse).not.toHaveBeenCalled()
+    })
+
+    it('PATCH /courses/:id returns 401 when not authenticated', async () => {
+        vi.mocked(getAuth).mockReturnValue({ userId: null, isAuthenticated: false } as unknown as SessionAuthObject)
+
+        const res = await request(app).patch(`/courses/${COURSE_ID}`).send({ title: 'Sneaky' })
+
+        expect(res.status).toBe(401)
+        expect(courseService.patchCourse).not.toHaveBeenCalled()
+    })
+
+    it('PATCH /courses/:id returns 403 when the caller is not a super admin', async () => {
+        vi.mocked(isSuperAdmin).mockResolvedValue(false)
+
+        const res = await request(app).patch(`/courses/${COURSE_ID}`).send({ title: 'Sneaky' })
+
+        expect(res.status).toBe(403)
+        expect(courseService.patchCourse).not.toHaveBeenCalled()
+    })
+
+    it('GET /courses is not admin-gated', async () => {
+        vi.mocked(getAuth).mockReturnValue({ userId: null, isAuthenticated: false } as unknown as SessionAuthObject)
+        vi.mocked(courseService.getAllCourses).mockResolvedValue({ courses: [], total: 0 })
+
+        const res = await request(app).get('/courses')
+
+        expect(res.status).toBe(200)
+    })
+})
+
+describe('PATCH /courses/:id isFree and teaserVideoId', () => {
+    it('accepts isFree update', async () => {
+        const updatedCourse = { id: COURSE_ID, title: 'Course', isFree: true }
+        vi.mocked(courseService.patchCourse).mockResolvedValue(updatedCourse as any)
+
+        const res = await request(app).patch(`/courses/${COURSE_ID}`).send({ isFree: true })
+
+        expect(res.status).toBe(200)
+        expect(courseService.patchCourse).toHaveBeenCalledWith(COURSE_ID, expect.objectContaining({ isFree: true }))
+    })
+
+    it('sets a teaser video that belongs to the course', async () => {
+        vi.mocked(courseService.isVideoInCourse).mockResolvedValue(true)
+        vi.mocked(courseService.patchCourse).mockResolvedValue({ id: COURSE_ID, teaserVideoId: VIDEO_ID } as any)
+
+        const res = await request(app).patch(`/courses/${COURSE_ID}`).send({ teaserVideoId: VIDEO_ID })
+
+        expect(res.status).toBe(200)
+        expect(courseService.isVideoInCourse).toHaveBeenCalledWith(COURSE_ID, VIDEO_ID)
+        expect(courseService.patchCourse).toHaveBeenCalledWith(COURSE_ID, expect.objectContaining({ teaserVideoId: VIDEO_ID }))
+    })
+
+    it('returns 400 when the teaser video does not belong to the course', async () => {
+        vi.mocked(courseService.isVideoInCourse).mockResolvedValue(false)
+
+        const res = await request(app).patch(`/courses/${COURSE_ID}`).send({ teaserVideoId: VIDEO_ID })
+
+        expect(res.status).toBe(400)
+        expect(res.body).toEqual({ success: false, error: 'Teaser video must belong to this course' })
+        expect(courseService.patchCourse).not.toHaveBeenCalled()
+    })
+
+    it('clears the teaser with null without a membership check', async () => {
+        vi.mocked(courseService.patchCourse).mockResolvedValue({ id: COURSE_ID, teaserVideoId: null } as any)
+
+        const res = await request(app).patch(`/courses/${COURSE_ID}`).send({ teaserVideoId: null })
+
+        expect(res.status).toBe(200)
+        expect(courseService.isVideoInCourse).not.toHaveBeenCalled()
+        expect(courseService.patchCourse).toHaveBeenCalledWith(COURSE_ID, expect.objectContaining({ teaserVideoId: null }))
+    })
+
+    it('returns 400 for a non-UUID teaserVideoId', async () => {
+        const res = await request(app).patch(`/courses/${COURSE_ID}`).send({ teaserVideoId: 'not-a-uuid' })
+
+        expect(res.status).toBe(400)
+        expect(courseService.patchCourse).not.toHaveBeenCalled()
+    })
+})
+
+describe('GET /courses/:id/videos/:videoId (public)', () => {
+    it('returns 200 with the video when it is free to watch', async () => {
+        const video = { id: VIDEO_ID, title: 'Free Video', url: 'https://example.com/v1', thumbnail: 'https://example.com/v1.jpg' }
+        vi.mocked(courseService.getPublicCourseVideo).mockResolvedValue({ status: 'ok', video })
+
+        const res = await request(app).get(`/courses/${COURSE_ID}/videos/${VIDEO_ID}`)
+
+        expect(res.status).toBe(200)
+        expect(res.body).toEqual({ success: true, data: video })
+    })
+
+    it('returns 404 when the course or video does not exist', async () => {
+        vi.mocked(courseService.getPublicCourseVideo).mockResolvedValue({ status: 'not_found' })
+
+        const res = await request(app).get(`/courses/${COURSE_ID}/videos/${VIDEO_ID}`)
+
+        expect(res.status).toBe(404)
+        expect(res.body).toEqual({ success: false, error: 'Video not found' })
+    })
+
+    it('returns 403 when the video requires a subscription', async () => {
+        vi.mocked(courseService.getPublicCourseVideo).mockResolvedValue({ status: 'forbidden' })
+
+        const res = await request(app).get(`/courses/${COURSE_ID}/videos/${VIDEO_ID}`)
+
+        expect(res.status).toBe(403)
+        expect(res.body.success).toBe(false)
+    })
+
+    it('returns 400 for an invalid course UUID', async () => {
+        const res = await request(app).get(`/courses/not-a-uuid/videos/${VIDEO_ID}`)
+
+        expect(res.status).toBe(400)
+        expect(res.body).toEqual({ success: false, error: 'Invalid course ID format' })
+    })
+
+    it('returns 400 for an invalid video UUID', async () => {
+        const res = await request(app).get(`/courses/${COURSE_ID}/videos/not-a-uuid`)
+
+        expect(res.status).toBe(400)
+        expect(res.body).toEqual({ success: false, error: 'Invalid video ID format' })
+    })
+})
+
+describe('GET /courses/:id/videos when the course is missing', () => {
+    it('returns 404 when the service finds no published course', async () => {
+        const mockAuth = { userId: null } as unknown as SessionAuthObject
+        vi.mocked(getAuth).mockReturnValue(mockAuth)
+        vi.mocked(courseService.getCourseVideos).mockResolvedValue(null as any)
+
+        const res = await request(app).get(`/courses/${COURSE_ID}/videos`)
+
+        expect(res.status).toBe(404)
+        expect(res.body).toEqual({ success: false, error: 'Course not found' })
     })
 })

@@ -293,6 +293,53 @@ paths:
                   pagination:
                     $ref: '#/components/schemas/Pagination'
 
+    post:
+      summary: Create a course (admin only)
+      description: >-
+        Requires the internal API key and a Clerk session whose user has the
+        superAdmin flag. A teaser video cannot be set at creation — link
+        videos first, then set teaserVideoId via PATCH.
+      tags:
+        - Courses
+      security:
+        - apiKeyAuth: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title]
+              properties:
+                title:
+                  type: string
+                  maxLength: 200
+                description:
+                  type: string
+                thumbnail:
+                  type: string
+                  format: uri
+                sortOrder:
+                  type: integer
+                  minimum: 0
+                  default: 0
+                isPublished:
+                  type: boolean
+                  default: false
+                isFree:
+                  type: boolean
+                  default: false
+      responses:
+        '201':
+          description: Course created
+        '400':
+          description: Validation error
+        '401':
+          description: Unauthorized (invalid API key or no Clerk session)
+        '403':
+          description: Forbidden (caller is not a super admin)
+
   /courses/{id}:
     get:
       summary: Get a published course by ID
@@ -322,9 +369,69 @@ paths:
         '404':
           description: Course not found or not published
 
+    patch:
+      summary: Update a course (admin only)
+      description: >-
+        Requires the internal API key and a Clerk session whose user has the
+        superAdmin flag. teaserVideoId must reference a video linked to this
+        course; null clears the teaser.
+      tags:
+        - Courses
+      security:
+        - apiKeyAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title:
+                  type: string
+                  maxLength: 200
+                description:
+                  type: string
+                thumbnail:
+                  type: string
+                  format: uri
+                sortOrder:
+                  type: integer
+                  minimum: 0
+                isPublished:
+                  type: boolean
+                isFree:
+                  type: boolean
+                teaserVideoId:
+                  type: string
+                  format: uuid
+                  nullable: true
+      responses:
+        '200':
+          description: Course updated
+        '400':
+          description: Validation error, or teaser video not part of the course
+        '401':
+          description: Unauthorized (invalid API key or no Clerk session)
+        '403':
+          description: Forbidden (caller is not a super admin)
+        '404':
+          description: Course not found
+
   /courses/{id}/videos:
     get:
       summary: Get videos in a course with user progress
+      description: >-
+        Each video carries an `isLocked` flag: false when the course is free,
+        the caller has an active subscription covering the course, or the
+        video is the course's teaser video; true otherwise.
       tags:
         - Courses
       parameters:
@@ -362,6 +469,59 @@ paths:
                       $ref: '#/components/schemas/CourseVideoWithProgress'
                   pagination:
                     $ref: '#/components/schemas/Pagination'
+        '404':
+          description: Course not found or not published
+
+  /courses/{id}/videos/{videoId}:
+    get:
+      summary: Public read of a single course video
+      description: >-
+        Serves the video only when it is free to watch — any video on a free
+        course, or a paid course's teaser video. No progress fields are
+        returned. Used by the watch page for logged-out visitors.
+      tags:
+        - Courses
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: videoId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Video is free to watch
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                      title:
+                        type: string
+                      url:
+                        type: string
+                      thumbnail:
+                        type: string
+        '400':
+          description: Invalid course or video UUID format
+        '403':
+          description: Video requires a subscription
+        '404':
+          description: Course/video not found, or video not part of the course
 
   /me/courses:
     get:
@@ -700,6 +860,26 @@ components:
           nullable: true
         sortOrder:
           type: integer
+        isFree:
+          type: boolean
+          description: >-
+            True when the whole course is watchable without a subscription.
+        teaserVideo:
+          nullable: true
+          description: >-
+            The course's free sample video (watchable without a subscription
+            on otherwise paid courses), or null when none is set.
+          type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+            title:
+              type: string
+            url:
+              type: string
+            thumbnail:
+              type: string
         plans:
           type: array
           description: >-

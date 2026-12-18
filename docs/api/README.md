@@ -38,7 +38,9 @@ curl -H "Authorization: Bearer <clerk-jwt-token>" \
 
 ### Internal API Key
 
-Admin endpoints require an internal API key:
+Admin endpoints require an internal API key. Course management (`POST /courses`,
+`PATCH /courses/{id}`) additionally requires a Clerk session whose user has the
+`superAdmin` flag:
 
 ```bash
 curl -H "x-internal-api-key: <api-key>" \
@@ -69,6 +71,10 @@ curl -H "x-internal-api-key: <api-key>" \
 |--------|----------|-------------|------|
 | GET | `/courses` | List published courses | None |
 | GET | `/courses/{id}` | Get course by ID | None |
+| GET | `/courses/{id}/videos` | List course videos (each with `isLocked`) | None |
+| GET | `/courses/{id}/videos/{videoId}` | Public read of a free-course or teaser video | None |
+| POST | `/courses` | Create course (admin) | API Key + Clerk JWT (super admin) |
+| PATCH | `/courses/{id}` | Update course (admin) | API Key + Clerk JWT (super admin) |
 
 ### Me (Authenticated User)
 

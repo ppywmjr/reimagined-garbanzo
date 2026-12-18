@@ -4,12 +4,19 @@ vi.mock('../../src/lib/prisma.js', () => ({
     getPrismaClient: vi.fn(),
 }))
 
+vi.mock('../../src/services/userCoursesService.js', () => ({
+    userHasAccessToCourse: vi.fn(),
+}))
+
 import { getPrismaClient } from '../../src/lib/prisma.js'
+import { userHasAccessToCourse } from '../../src/services/userCoursesService.js'
 import {
     getAllCourses,
     getCourseById,
     getCourseVideos,
     getCourseVideoById,
+    getPublicCourseVideo,
+    isVideoInCourse,
     buildUserProgressInclude,
     mapVideoResult,
     mapCourseWithPlans,
@@ -40,6 +47,7 @@ function applyMock() {
 beforeEach(() => {
     vi.clearAllMocks()
     applyMock()
+    vi.mocked(userHasAccessToCourse).mockResolvedValue(false)
 })
 
 // ─── Pure helper functions ────────────────────────────────────────────────────
@@ -95,6 +103,8 @@ describe('mapCourseWithPlans', () => {
             description: null,
             thumbnail: null,
             sortOrder: 0,
+            isFree: false,
+            teaserVideo: null,
             planCourses: [{ plan }, { plan: { ...plan, id: 'p2', name: 'Plan Two' } }],
         })
 
@@ -104,8 +114,27 @@ describe('mapCourseWithPlans', () => {
             description: null,
             thumbnail: null,
             sortOrder: 0,
+            isFree: false,
+            teaserVideo: null,
             plans: [plan, { ...plan, id: 'p2', name: 'Plan Two' }],
         })
+    })
+
+    it('passes isFree and the teaser video through to the payload', () => {
+        const teaser = { id: 'v1', title: 'Teaser', url: 'https://example.com/t', thumbnail: 'https://example.com/t.jpg' }
+        const result = mapCourseWithPlans({
+            id: 'c1',
+            title: 'Course One',
+            description: null,
+            thumbnail: null,
+            sortOrder: 0,
+            isFree: true,
+            teaserVideo: teaser,
+            planCourses: [],
+        })
+
+        expect(result.isFree).toBe(true)
+        expect(result.teaserVideo).toEqual(teaser)
     })
 
     it('returns an empty plans array when the course has no linked plans', () => {
@@ -115,6 +144,8 @@ describe('mapCourseWithPlans', () => {
             description: null,
             thumbnail: null,
             sortOrder: 0,
+            isFree: false,
+            teaserVideo: null,
             planCourses: [],
         })
 
@@ -154,8 +185,9 @@ describe('getAllCourses', () => {
 describe('getCourseById', () => {
     it('returns the course with attached plans when found', async () => {
         const plan = { id: 'p1', name: 'Plan One', pricePence: null, billingInterval: null, isFree: true, isActive: true }
+        const teaser = { id: 'v1', title: 'Teaser', url: 'https://example.com/t', thumbnail: 'https://example.com/t.jpg' }
         mockCourseFindFirst.mockResolvedValue({
-            id: 'c1', title: 'Course One', description: null, thumbnail: null, sortOrder: 1, planCourses: [{ plan }],
+            id: 'c1', title: 'Course One', description: null, thumbnail: null, sortOrder: 1, isFree: false, teaserVideo: teaser, planCourses: [{ plan }],
         })
 
         const result = await getCourseById('c1')
@@ -169,7 +201,7 @@ describe('getCourseById', () => {
             }),
         })
         expect(result).toEqual({
-            id: 'c1', title: 'Course One', description: null, thumbnail: null, sortOrder: 1, plans: [plan],
+            id: 'c1', title: 'Course One', description: null, thumbnail: null, sortOrder: 1, isFree: false, teaserVideo: teaser, plans: [plan],
         })
     })
 
@@ -194,7 +226,15 @@ const mockCourseVideo = (userProgress: Array<{ watched: boolean; progressSecs: n
 })
 
 describe('getCourseVideos', () => {
+    it('returns null when the course does not exist or is unpublished', async () => {
+        mockCourseFindFirst.mockResolvedValue(null)
+
+        expect(await getCourseVideos('missing', null, 10, 0)).toBeNull()
+        expect(mockCourseVideoFindMany).not.toHaveBeenCalled()
+    })
+
     it('passes null userId → { take: 0 } include to findMany', async () => {
+        mockCourseFindFirst.mockResolvedValue({ id: 'course_1', isFree: false, teaserVideoId: null })
         mockCourseVideoFindMany.mockResolvedValue([mockCourseVideo([])])
         mockCourseVideoCount.mockResolvedValue(1)
 
@@ -211,6 +251,7 @@ describe('getCourseVideos', () => {
     })
 
     it('passes non-null userId → user-scoped include to findMany', async () => {
+        mockCourseFindFirst.mockResolvedValue({ id: 'course_1', isFree: false, teaserVideoId: null })
         mockCourseVideoFindMany.mockResolvedValue([mockCourseVideo([])])
         mockCourseVideoCount.mockResolvedValue(1)
 
@@ -236,6 +277,7 @@ describe('getCourseVideos', () => {
     })
 
     it('maps userProgress data into each video result', async () => {
+        mockCourseFindFirst.mockResolvedValue({ id: 'course_1', isFree: false, teaserVideoId: null })
         mockCourseVideoFindMany.mockResolvedValue([
             mockCourseVideo([{ watched: true, progressSecs: 60 }]),
         ])
@@ -245,6 +287,111 @@ describe('getCourseVideos', () => {
 
         expect(videos[0].watched).toBe(true)
         expect(videos[0].progressSecs).toBe(60)
+    })
+
+    describe('isLocked', () => {
+        const twoVideos = [
+            mockCourseVideo([]),
+            { video: { ...baseVideo, id: 'v2', userProgress: [] } },
+        ]
+
+        it('unlocks only the teaser video for anonymous users on a paid course', async () => {
+            mockCourseFindFirst.mockResolvedValue({ id: 'course_1', isFree: false, teaserVideoId: 'v2' })
+            mockCourseVideoFindMany.mockResolvedValue(twoVideos)
+            mockCourseVideoCount.mockResolvedValue(2)
+
+            const { videos } = await getCourseVideos('course_1', null, 10, 0)
+
+            expect(videos.map((v) => v.isLocked)).toEqual([true, false])
+            expect(userHasAccessToCourse).not.toHaveBeenCalled()
+        })
+
+        it('unlocks every video on a free course, even without auth', async () => {
+            mockCourseFindFirst.mockResolvedValue({ id: 'course_1', isFree: true, teaserVideoId: null })
+            mockCourseVideoFindMany.mockResolvedValue(twoVideos)
+            mockCourseVideoCount.mockResolvedValue(2)
+
+            const { videos } = await getCourseVideos('course_1', null, 10, 0)
+
+            expect(videos.every((v) => v.isLocked === false)).toBe(true)
+        })
+
+        it('unlocks every video for a signed-in user with course access', async () => {
+            mockCourseFindFirst.mockResolvedValue({ id: 'course_1', isFree: false, teaserVideoId: null })
+            mockCourseVideoFindMany.mockResolvedValue(twoVideos)
+            mockCourseVideoCount.mockResolvedValue(2)
+            vi.mocked(userHasAccessToCourse).mockResolvedValue(true)
+
+            const { videos } = await getCourseVideos('course_1', 'clerk_123', 10, 0)
+
+            expect(videos.every((v) => v.isLocked === false)).toBe(true)
+            expect(userHasAccessToCourse).toHaveBeenCalledWith('clerk_123', 'course_1')
+        })
+
+        it('locks every video for a signed-in user without course access on a paid course', async () => {
+            mockCourseFindFirst.mockResolvedValue({ id: 'course_1', isFree: false, teaserVideoId: null })
+            mockCourseVideoFindMany.mockResolvedValue(twoVideos)
+            mockCourseVideoCount.mockResolvedValue(2)
+            vi.mocked(userHasAccessToCourse).mockResolvedValue(false)
+
+            const { videos } = await getCourseVideos('course_1', 'clerk_123', 10, 0)
+
+            expect(videos.every((v) => v.isLocked === true)).toBe(true)
+        })
+    })
+})
+
+describe('getPublicCourseVideo', () => {
+    it('returns not_found when the course does not exist or is unpublished', async () => {
+        mockCourseFindFirst.mockResolvedValue(null)
+
+        expect(await getPublicCourseVideo('missing', 'v1')).toEqual({ status: 'not_found' })
+    })
+
+    it('returns not_found when the video is not part of the course', async () => {
+        mockCourseFindFirst.mockResolvedValue({ isFree: false, teaserVideoId: null })
+        mockCourseVideoFindFirst.mockResolvedValue(null)
+
+        expect(await getPublicCourseVideo('course_1', 'v1')).toEqual({ status: 'not_found' })
+    })
+
+    it('returns forbidden when the course is paid and the video is not the teaser', async () => {
+        mockCourseFindFirst.mockResolvedValue({ isFree: false, teaserVideoId: 'v2' })
+        mockCourseVideoFindFirst.mockResolvedValue({ video: baseVideo })
+
+        expect(await getPublicCourseVideo('course_1', 'v1')).toEqual({ status: 'forbidden' })
+    })
+
+    it('returns the video when it is the course teaser', async () => {
+        mockCourseFindFirst.mockResolvedValue({ isFree: false, teaserVideoId: 'v1' })
+        mockCourseVideoFindFirst.mockResolvedValue({ video: baseVideo })
+
+        expect(await getPublicCourseVideo('course_1', 'v1')).toEqual({ status: 'ok', video: baseVideo })
+    })
+
+    it('returns the video when the course is free', async () => {
+        mockCourseFindFirst.mockResolvedValue({ isFree: true, teaserVideoId: null })
+        mockCourseVideoFindFirst.mockResolvedValue({ video: baseVideo })
+
+        expect(await getPublicCourseVideo('course_1', 'v1')).toEqual({ status: 'ok', video: baseVideo })
+    })
+})
+
+describe('isVideoInCourse', () => {
+    it('returns true when the video is linked to the course', async () => {
+        mockCourseVideoFindFirst.mockResolvedValue({ videoId: 'v1' })
+
+        expect(await isVideoInCourse('course_1', 'v1')).toBe(true)
+        expect(mockCourseVideoFindFirst).toHaveBeenCalledWith({
+            where: { courseId: 'course_1', videoId: 'v1' },
+            select: { videoId: true },
+        })
+    })
+
+    it('returns false when the video is not linked to the course', async () => {
+        mockCourseVideoFindFirst.mockResolvedValue(null)
+
+        expect(await isVideoInCourse('course_1', 'v1')).toBe(false)
     })
 })
 
