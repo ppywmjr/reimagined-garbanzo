@@ -80,6 +80,10 @@ describe('validateActivationCode', () => {
 
     const result = await validateActivationCode('abc123')
     expect(result).toEqual({ planId: 'plan-uuid-1' })
+    // The lookup must use the normalized (uppercased) code
+    expect(mockActivationCode.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ code: 'ABC123' }) }),
+    )
   })
 
   it('trims whitespace from activation code', async () => {
@@ -94,6 +98,10 @@ describe('validateActivationCode', () => {
 
     const result = await validateActivationCode('  ABC123  ')
     expect(result).toEqual({ planId: 'plan-uuid-1' })
+    // The lookup must use the trimmed code
+    expect(mockActivationCode.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ code: 'ABC123' }) }),
+    )
   })
 
   it('handles mixed case with whitespace', async () => {

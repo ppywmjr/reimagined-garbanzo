@@ -27,9 +27,20 @@ describe('logger middleware', () => {
         // Wait for the 'finish' event to be triggered
         await new Promise((resolve) => setTimeout(resolve, 10))
 
+        // The request line names the method and URL
         expect(consoleSpy).toHaveBeenCalledWith(
-            expect.stringContaining('GET /test-url 200 -'),
+            expect.stringContaining('→ GET /test-url'),
         )
+
+        // The response line carries the method, URL, status and a small
+        // elapsed duration in ms
+        const finishLine = consoleSpy.mock.calls
+            .map((call) => String(call[0]))
+            .find((line) => line.includes('← GET /test-url'))
+        expect(finishLine).toBeDefined()
+        const match = finishLine!.match(/(\d+)ms$/)
+        expect(match).not.toBeNull()
+        expect(Number(match![1])).toBeLessThan(60_000)
 
         consoleSpy.mockRestore()
     })

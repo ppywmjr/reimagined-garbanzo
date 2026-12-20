@@ -53,6 +53,10 @@ describe('createCheckoutUrl', () => {
     applyMocks(null)
     const result = await createCheckoutUrl(PLAN_ID, CLERK_USER_ID)
     expect(result).toEqual({ notFound: true })
+    expect(mockPlanFindUnique).toHaveBeenCalledWith({
+      where: { id: PLAN_ID },
+      select: { id: true, isActive: true, stripePriceId: true },
+    })
     expect(mockSessionsCreate).not.toHaveBeenCalled()
   })
 
@@ -158,6 +162,7 @@ describe('createCheckoutUrl', () => {
     const result = await createCheckoutUrl(PLAN_ID, CLERK_USER_ID)
 
     expect(result).toEqual({ checkoutUrl: 'https://checkout.stripe.com/pay/cs_test_2' })
+    expect(mockUserFindUnique).toHaveBeenCalledWith({ where: { clerkUserId: CLERK_USER_ID } })
     expect(mockCustomersCreate).toHaveBeenCalledWith({
       metadata: { clerkUserId: CLERK_USER_ID },
       email: 'a@b.c',
@@ -170,7 +175,8 @@ describe('createCheckoutUrl', () => {
   })
 
   it('strips trailing slashes from DOMAIN when building URLs', async () => {
-    process.env.DOMAIN = 'https://example.vercel.app/'
+    // Multiple trailing slashes must all be stripped, not just one
+    process.env.DOMAIN = 'https://example.vercel.app//'
     applyMocks({ id: PLAN_ID, isActive: true, stripePriceId: PRICE_ID })
     mockUserFindUnique.mockResolvedValue({ id: 'db-user', stripeCustomerId: CUSTOMER_ID, email: 'a@b.c' })
     mockSessionsCreate.mockResolvedValue({ id: 'cs_test_4', url: 'https://checkout.stripe.com/pay/cs_test_4' })

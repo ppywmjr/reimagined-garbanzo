@@ -169,6 +169,11 @@ describe('POST /courses', () => {
 
         expect(res.status).toBe(201)
         expect(res.body.data.isPublished).toBe(false)
+        // The default must be applied to the data handed to the service, not
+        // just echoed back from the (mocked) stored record
+        expect(courseService.createCourse).toHaveBeenCalledWith(
+            expect.objectContaining({ isPublished: false }),
+        )
     })
 
     it('accepts isFree true and passes it to the service', async () => {
@@ -700,6 +705,7 @@ describe('GET /courses/:id/videos/:videoId (public)', () => {
 
         expect(res.status).toBe(403)
         expect(res.body.success).toBe(false)
+        expect(res.body.error).toBe('Video is not available without a subscription')
     })
 
     it('returns 400 for an invalid course UUID', async () => {

@@ -143,10 +143,12 @@ describe('GET /courses/:id/videos', () => {
 
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
+    // The mock user has no subscription, so on this paid course every video is
+    // locked: urls are withheld (null) and only metadata + progress are returned.
     expect(res.body.data).toMatchObject([
-      { id: '550e8400-e29b-41d4-a716-446655440001', title: 'Video One', url: 'https://example.com/v1', thumbnail: 'https://example.com/v1.jpg', watched: true, progressSecs: 0 },
-      { id: '550e8400-e29b-41d4-a716-446655440002', title: 'Video Two', url: 'https://example.com/v2', thumbnail: 'https://example.com/v2.jpg', watched: false, progressSecs: 120 },
-      { id: '550e8400-e29b-41d4-a716-446655440003', title: 'Video Three', url: 'https://example.com/v3', thumbnail: 'https://example.com/v3.jpg', watched: false, progressSecs: 0 },
+      { id: '550e8400-e29b-41d4-a716-446655440001', title: 'Video One', url: null, thumbnail: 'https://example.com/v1.jpg', watched: true, progressSecs: 0, isLocked: true },
+      { id: '550e8400-e29b-41d4-a716-446655440002', title: 'Video Two', url: null, thumbnail: 'https://example.com/v2.jpg', watched: false, progressSecs: 120, isLocked: true },
+      { id: '550e8400-e29b-41d4-a716-446655440003', title: 'Video Three', url: null, thumbnail: 'https://example.com/v3.jpg', watched: false, progressSecs: 0, isLocked: true },
     ]);
     expect(res.body.pagination).toMatchObject({
       total: 3,
@@ -361,6 +363,7 @@ describe('free courses, teaser videos and admin gating', () => {
 
       expect(res.status).toBe(200)
       expect(res.body.data.every((v: { isLocked: boolean }) => v.isLocked === false)).toBe(true)
+      expect(res.body.data[0].url).toBe('https://example.com/v3')
     })
 
     it('signed-in users without a subscription see only the teaser unlocked', async () => {

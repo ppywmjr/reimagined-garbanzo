@@ -24,10 +24,6 @@ const PatchPlanBody = z.object({
   thumbnail: z.string().optional(),
 })
 
-const AddCourseBody = z.object({
-  courseId: z.string().uuid(),
-})
-
 const router = Router()
 
 router.post('/plans', async (req, res) => {

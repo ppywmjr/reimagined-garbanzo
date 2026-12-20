@@ -6,7 +6,7 @@ vi.mock('../../src/lib/prisma.js', () => ({
 }));
 
 import { getPrismaClient } from '../../src/lib/prisma.js';
-import { createUser, getAllUsers, getUserById } from '../../src/services/userService.js';
+import { createUser, getAllUsers, getUserById, isSuperAdmin } from '../../src/services/userService.js';
 
 const mockCreate = vi.fn();
 const mockFindUniqueOrThrow = vi.fn();
@@ -138,6 +138,32 @@ describe('userService', () => {
       const result = await getUserById('non-existent');
 
       expect(result).toBeNull();
+    });
+  });
+
+  describe('isSuperAdmin', () => {
+    it('returns true when the user exists and has the superAdmin flag', async () => {
+      mockFindUnique.mockResolvedValue({ superAdmin: true });
+
+      const result = await isSuperAdmin('clerk_123');
+
+      expect(mockFindUnique).toHaveBeenCalledWith({
+        where: { clerkUserId: 'clerk_123' },
+        select: { superAdmin: true },
+      });
+      expect(result).toBe(true);
+    });
+
+    it('returns false when the user exists without the superAdmin flag', async () => {
+      mockFindUnique.mockResolvedValue({ superAdmin: false });
+
+      expect(await isSuperAdmin('clerk_123')).toBe(false);
+    });
+
+    it('returns false when the user does not exist', async () => {
+      mockFindUnique.mockResolvedValue(null);
+
+      expect(await isSuperAdmin('missing-user')).toBe(false);
     });
   });
 });

@@ -20,11 +20,15 @@ import {
     buildUserProgressInclude,
     mapVideoResult,
     mapCourseWithPlans,
+    createCourse,
+    patchCourse,
 } from '../../src/services/courseService.js'
 
 const mockCourseFindMany = vi.fn()
 const mockCourseCount = vi.fn()
 const mockCourseFindFirst = vi.fn()
+const mockCourseCreate = vi.fn()
+const mockCourseUpdate = vi.fn()
 const mockCourseVideoFindMany = vi.fn()
 const mockCourseVideoCount = vi.fn()
 const mockCourseVideoFindFirst = vi.fn()
@@ -35,6 +39,8 @@ function applyMock() {
             findMany: mockCourseFindMany,
             count: mockCourseCount,
             findFirst: mockCourseFindFirst,
+            create: mockCourseCreate,
+            update: mockCourseUpdate,
         },
         courseVideo: {
             findMany: mockCourseVideoFindMany,
@@ -153,6 +159,64 @@ describe('mapCourseWithPlans', () => {
     })
 })
 
+describe('createCourse', () => {
+    it('creates a course with defaults for optional fields', async () => {
+        mockCourseCreate.mockResolvedValue({ id: 'c1', title: 'New Course' })
+
+        const result = await createCourse({ title: 'New Course' })
+
+        expect(mockCourseCreate).toHaveBeenCalledWith({
+            data: {
+                title: 'New Course',
+                description: undefined,
+                thumbnail: undefined,
+                sortOrder: 0,
+                isPublished: false,
+                isFree: false,
+            },
+        })
+        expect(result).toEqual({ id: 'c1', title: 'New Course' })
+    })
+
+    it('passes every provided field through to the create call', async () => {
+        mockCourseCreate.mockResolvedValue({ id: 'c2' })
+
+        await createCourse({
+            title: 'Full Course',
+            description: 'A description',
+            thumbnail: 'https://example.com/t.jpg',
+            sortOrder: 7,
+            isPublished: true,
+            isFree: true,
+        })
+
+        expect(mockCourseCreate).toHaveBeenCalledWith({
+            data: {
+                title: 'Full Course',
+                description: 'A description',
+                thumbnail: 'https://example.com/t.jpg',
+                sortOrder: 7,
+                isPublished: true,
+                isFree: true,
+            },
+        })
+    })
+})
+
+describe('patchCourse', () => {
+    it('updates the course by id and returns the updated record', async () => {
+        mockCourseUpdate.mockResolvedValue({ id: 'c1', title: 'Patched' })
+
+        const result = await patchCourse('c1', { title: 'Patched', isPublished: true })
+
+        expect(mockCourseUpdate).toHaveBeenCalledWith({
+            where: { id: 'c1' },
+            data: { title: 'Patched', isPublished: true },
+        })
+        expect(result).toEqual({ id: 'c1', title: 'Patched' })
+    })
+})
+
 describe('getAllCourses', () => {
     it('returns published courses (with attached plans) and total count', async () => {
         const plan = { id: 'p1', name: 'Plan One', pricePence: 999, billingInterval: 'monthly', isFree: false, isActive: true }
@@ -240,6 +304,10 @@ describe('getCourseVideos', () => {
 
         await getCourseVideos('course_1', null, 10, 0)
 
+        expect(mockCourseFindFirst).toHaveBeenCalledWith({
+            where: { id: 'course_1', isPublished: true },
+            select: { id: true, isFree: true, teaserVideoId: true },
+        })
         expect(mockCourseVideoFindMany).toHaveBeenCalledWith({
             where: { courseId: 'course_1' },
             orderBy: { position: 'asc' },
@@ -374,6 +442,24 @@ describe('getPublicCourseVideo', () => {
         mockCourseVideoFindFirst.mockResolvedValue({ video: baseVideo })
 
         expect(await getPublicCourseVideo('course_1', 'v1')).toEqual({ status: 'ok', video: baseVideo })
+
+        expect(mockCourseFindFirst).toHaveBeenCalledWith({
+            where: { id: 'course_1', isPublished: true },
+            select: { isFree: true, teaserVideoId: true },
+        })
+        expect(mockCourseVideoFindFirst).toHaveBeenCalledWith({
+            where: { courseId: 'course_1', videoId: 'v1' },
+            include: { video: { select: { id: true, title: true, url: true, thumbnail: true } } },
+        })
+    })
+
+    it('returns not_found when the course is missing even if the video exists', async () => {
+        // The course lookup comes back empty; the video lookup would succeed.
+        // The not_found short-circuit must run before touching course.isFree.
+        mockCourseFindFirst.mockResolvedValueOnce(null)
+        mockCourseVideoFindFirst.mockResolvedValue({ video: baseVideo })
+
+        expect(await getPublicCourseVideo('course_1', 'v1')).toEqual({ status: 'not_found' })
     })
 
     it('returns the video when the course is free', async () => {
