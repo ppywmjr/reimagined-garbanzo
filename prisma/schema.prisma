@@ -31,14 +31,14 @@ enum WebhookStatus {
 }
 
 model User {
-  id               String         @id @default(uuid()) @db.Uuid
-  clerkUserId      String         @unique @map("clerk_user_id")
-  email            String         @unique
-  displayName      String?        @map("display_name")
-  stripeCustomerId String?        @map("stripe_customer_id")
-  superAdmin       Boolean        @default(false) @map("super_admin")
-  createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt        DateTime       @updatedAt @map("updated_at") @db.Timestamptz
+  id               String              @id @default(uuid()) @db.Uuid
+  clerkUserId      String              @unique @map("clerk_user_id")
+  email            String              @unique
+  displayName      String?             @map("display_name")
+  stripeCustomerId String?             @map("stripe_customer_id")
+  superAdmin       Boolean             @default(false) @map("super_admin")
+  createdAt        DateTime            @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt        DateTime            @updatedAt @map("updated_at") @db.Timestamptz
   subscriptions    Subscription[]
   videoProgress    UserVideoProgress[]
 
@@ -49,18 +49,18 @@ model User {
 }
 
 model Plan {
-  id              String          @id @default(uuid()) @db.Uuid
+  id              String           @id @default(uuid()) @db.Uuid
   name            String
   description     String?
-  isFree          Boolean         @default(false) @map("is_free")
-  stripeProductId String?         @unique @map("stripe_product_id")
-  stripePriceId   String?         @unique @map("stripe_price_id")
+  isFree          Boolean          @default(false) @map("is_free")
+  stripeProductId String?          @unique @map("stripe_product_id")
+  stripePriceId   String?          @unique @map("stripe_price_id")
   billingInterval BillingInterval? @map("billing_interval")
-  pricePence      Int?            @map("price_pence")
-  isActive        Boolean         @default(true) @map("is_active")
+  pricePence      Int?             @map("price_pence")
+  isActive        Boolean          @default(true) @map("is_active")
   thumbnail       String?
-  createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz
-  deactivatedAt   DateTime?       @map("deactivated_at") @db.Timestamptz
+  createdAt       DateTime         @default(now()) @map("created_at") @db.Timestamptz
+  deactivatedAt   DateTime?        @map("deactivated_at") @db.Timestamptz
   subscriptions   Subscription[]
   planCourses     PlanCourse[]
   activationCodes ActivationCode[]
@@ -69,16 +69,19 @@ model Plan {
 }
 
 model Course {
-  id          String       @id @default(uuid()) @db.Uuid
-  title       String
-  description String?
-  thumbnail   String?
-  sortOrder   Int          @default(0) @map("sort_order")
-  isPublished Boolean      @default(false) @map("is_published")
-  createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt   DateTime     @updatedAt @map("updated_at") @db.Timestamptz
-  courseVideos CourseVideo[]
-  planCourses  PlanCourse[]
+  id            String        @id @default(uuid()) @db.Uuid
+  title         String
+  description   String?
+  thumbnail     String?
+  sortOrder     Int           @default(0) @map("sort_order")
+  isPublished   Boolean       @default(false) @map("is_published")
+  isFree        Boolean       @default(false) @map("is_free")
+  teaserVideoId String?       @unique @map("teaser_video_id")
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime      @updatedAt @map("updated_at") @db.Timestamptz
+  teaserVideo   Video?        @relation("CourseTeaserVideo", fields: [teaserVideoId], references: [id])
+  courseVideos  CourseVideo[]
+  planCourses   PlanCourse[]
 
   @@map("courses")
 }
@@ -103,48 +106,49 @@ model Video {
   updatedAt     DateTime            @updatedAt @map("updated_at") @db.Timestamptz
   userProgress  UserVideoProgress[]
   courseVideos  CourseVideo[]
+  teaserCourses Course[]            @relation("CourseTeaserVideo")
 
   @@map("videos")
 }
 
 model CourseVideo {
-  courseId  String   @map("course_id") @db.Uuid
-  videoId   String   @map("video_id") @db.Uuid
-  position  Int      @map("position")
-  course    Course   @relation(fields: [courseId], references: [id])
-  video     Video    @relation(fields: [videoId], references: [id])
+  courseId String @map("course_id") @db.Uuid
+  videoId  String @map("video_id") @db.Uuid
+  position Int    @map("position")
+  course   Course @relation(fields: [courseId], references: [id])
+  video    Video  @relation(fields: [videoId], references: [id])
 
   @@id([courseId, videoId])
   @@map("course_videos")
 }
 
 model UserVideoProgress {
-  userId        String   @map("user_id") @db.Uuid
-  videoId       String   @map("video_id") @db.Uuid
-  watched       Boolean  @default(false) @map("watched")
-  progressSecs  Int     @default(0) @map("progress_secs")
-  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz
-  user          User     @relation(fields: [userId], references: [id])
-  video         Video    @relation(fields: [videoId], references: [id])
+  userId       String   @map("user_id") @db.Uuid
+  videoId      String   @map("video_id") @db.Uuid
+  watched      Boolean  @default(false) @map("watched")
+  progressSecs Int      @default(0) @map("progress_secs")
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz
+  user         User     @relation(fields: [userId], references: [id])
+  video        Video    @relation(fields: [videoId], references: [id])
 
   @@id([userId, videoId])
   @@map("user_video_progress")
 }
 
 model Subscription {
-  id                   String              @id @default(uuid()) @db.Uuid
-  userId               String              @map("user_id") @db.Uuid
-  planId               String              @map("plan_id") @db.Uuid
-  stripeCustomerId     String?             @map("stripe_customer_id")
-  stripeSubscriptionId String?             @unique @map("stripe_subscription_id")
-  status               SubscriptionStatus  @default(active)
-  currentPeriodStart   DateTime?           @map("current_period_start") @db.Timestamptz
-  currentPeriodEnd     DateTime?           @map("current_period_end") @db.Timestamptz
-  cancelledAt          DateTime?           @map("cancelled_at") @db.Timestamptz
-  createdAt            DateTime            @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt            DateTime            @updatedAt @map("updated_at") @db.Timestamptz
-  user                 User                @relation(fields: [userId], references: [id])
-  plan                 Plan                @relation(fields: [planId], references: [id])
+  id                   String             @id @default(uuid()) @db.Uuid
+  userId               String             @map("user_id") @db.Uuid
+  planId               String             @map("plan_id") @db.Uuid
+  stripeCustomerId     String?            @map("stripe_customer_id")
+  stripeSubscriptionId String?            @unique @map("stripe_subscription_id")
+  status               SubscriptionStatus @default(active)
+  currentPeriodStart   DateTime?          @map("current_period_start") @db.Timestamptz
+  currentPeriodEnd     DateTime?          @map("current_period_end") @db.Timestamptz
+  cancelledAt          DateTime?          @map("cancelled_at") @db.Timestamptz
+  createdAt            DateTime           @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt            DateTime           @updatedAt @map("updated_at") @db.Timestamptz
+  user                 User               @relation(fields: [userId], references: [id])
+  plan                 Plan               @relation(fields: [planId], references: [id])
 
   @@index([userId])
   @@index([status])
@@ -152,13 +156,13 @@ model Subscription {
 }
 
 model ActivationCode {
-  id         String   @id @default(uuid()) @db.Uuid
-  code       String   @unique @map("code")
-  planId     String   @map("plan_id") @db.Uuid
-  isActive   Boolean  @default(true) @map("is_active")
-  expiresAt  DateTime? @map("expires_at") @db.Timestamptz
-  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
-  plan       Plan     @relation(fields: [planId], references: [id])
+  id        String    @id @default(uuid()) @db.Uuid
+  code      String    @unique @map("code")
+  planId    String    @map("plan_id") @db.Uuid
+  isActive  Boolean   @default(true) @map("is_active")
+  expiresAt DateTime? @map("expires_at") @db.Timestamptz
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  plan      Plan      @relation(fields: [planId], references: [id])
 
   @@index([code])
   @@map("activation_codes")

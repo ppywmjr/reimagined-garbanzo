@@ -40,6 +40,17 @@ describe('POST /plans', () => {
         expect(planService.createPlan).toHaveBeenCalledWith(planData)
     })
 
+    it('defaults isActive to true when not provided', async () => {
+        vi.mocked(planService.createPlan).mockResolvedValue(storedPlan as any)
+
+        const res = await request(app).post('/plans').send({ name: 'Lite', pricePence: 500 })
+
+        expect(res.status).toBe(201)
+        expect(planService.createPlan).toHaveBeenCalledWith(
+            expect.objectContaining({ name: 'Lite', isActive: true }),
+        )
+    })
+
     it('returns 400 when body validation fails - missing name', async () => {
         const res = await request(app).post('/plans').send({})
 

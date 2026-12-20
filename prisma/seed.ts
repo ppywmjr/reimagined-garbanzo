@@ -60,9 +60,9 @@ async function main() {
   })
   console.log('Created activation codes')
 
-  // Course
+  // Course (paid, with a free teaser video)
   const course = await prisma.course.create({
-    data: { title: 'Safra', isPublished: true, description: 'Heart performance retreat 2026', thumbnail: 'https://i.ytimg.com/vi/BMkwmQmUa_g/hqdefault.jpg'},
+    data: { title: 'Safra', isPublished: true, isFree: false, teaserVideoId: VIDEO_IDS.taylor, description: 'Heart performance retreat 2026', thumbnail: 'https://i.ytimg.com/vi/BMkwmQmUa_g/hqdefault.jpg'},
   })
   console.log(`Created course with id: ${course.id}`)
 
@@ -80,6 +80,15 @@ async function main() {
     ],
   })
   console.log('Linked 3 videos to course')
+
+  // Free course — fully watchable without a subscription
+  const freeCourse = await prisma.course.create({
+    data: { title: 'Free Sampler', isPublished: true, isFree: true, description: 'A free taste of the site', thumbnail: 'https://i.ytimg.com/vi/BMkwmQmUa_g/hqdefault.jpg' },
+  })
+  await prisma.courseVideo.create({
+    data: { courseId: freeCourse.id, videoId: VIDEO_IDS.sigil, position: 1 },
+  })
+  console.log(`Created free course with id: ${freeCourse.id}`)
 
   // Subscription for ppywmjr
   await prisma.subscription.create({

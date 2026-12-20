@@ -48,6 +48,8 @@ erDiagram
         string thumbnail
         int sort_order
         boolean is_published
+        boolean is_free
+        string teaser_video_id FK UK
         timestamp created_at
         timestamp updated_at
     }
@@ -161,6 +163,8 @@ Published courses containing video content.
 | `thumbnail` | String? | Thumbnail URL |
 | `sort_order` | Int | Display order (default: 0) |
 | `is_published` | Boolean | Published flag (default: false) |
+| `is_free` | Boolean | Whole course watchable without a subscription (default: false) |
+| `teaser_video_id` | String (UUID)? | Free sample video for this course (unique FK to `videos`, set null on delete) |
 | `created_at` | DateTime | Creation timestamp |
 | `updated_at` | DateTime | Last update timestamp |
 

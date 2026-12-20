@@ -3,6 +3,7 @@ import { z } from 'zod'
 import * as courseService from '../services/courseService.js'
 import { paginationSchema } from '../lib/validate.js'
 import { getAuthWithBypass } from '../lib/auth-helper.js'
+import { requireAdmin } from '../middleware/requireAdmin.js'
 
 const CreateCourseBody = z.object({
   title: z.string().min(1).max(200),
@@ -10,6 +11,7 @@ const CreateCourseBody = z.object({
   thumbnail: z.string().url().optional(),
   sortOrder: z.number().int().min(0).default(0),
   isPublished: z.boolean().default(false),
+  isFree: z.boolean().default(false),
 })
 
 const PatchCourseBody = z.object({
@@ -18,11 +20,13 @@ const PatchCourseBody = z.object({
   thumbnail: z.string().url().optional(),
   sortOrder: z.number().int().min(0).optional(),
   isPublished: z.boolean().optional(),
+  isFree: z.boolean().optional(),
+  teaserVideoId: z.uuid().nullable().optional(),
 })
 
 const router = Router()
 
-router.post('/courses', async (req, res) => {
+router.post('/courses', requireAdmin, async (req, res) => {
   const parse = CreateCourseBody.safeParse(req.body)
   if (!parse.success) {
     return res.status(400).json({ success: false, error: parse.error.issues[0].message })
@@ -48,12 +52,41 @@ router.get('/courses/:id/videos', async (req, res) => {
   }
   const { userId } = getAuthWithBypass(req)
   const { limit, offset } = paginationSchema.parse(req.query)
-  const { videos, total } = await courseService.getCourseVideos(parse.data, userId ?? null, limit, offset)
+  const result = await courseService.getCourseVideos(parse.data, userId ?? null, limit, offset)
+  if (!result) {
+    return res.status(404).json({ success: false, error: 'Course not found' })
+  }
+  const { videos, total } = result
   res.json({
     success: true,
     data: videos,
     pagination: { total, limit, offset, hasMore: offset + videos.length < total },
   })
+})
+
+/**
+ * Public single-video read for the watch page (logged-out visitors). Only
+ * serves videos that are free to watch: videos on free courses, or a paid
+ * course's teaser video. Everything else is 403; unknown course/video 404.
+ */
+router.get('/courses/:id/videos/:videoId', async (req, res) => {
+  const parseCourseId = z.uuid().safeParse(req.params.id)
+  if (!parseCourseId.success) {
+    return res.status(400).json({ success: false, error: 'Invalid course ID format' })
+  }
+  const parseVideoId = z.uuid().safeParse(req.params.videoId)
+  if (!parseVideoId.success) {
+    return res.status(400).json({ success: false, error: 'Invalid video ID format' })
+  }
+
+  const result = await courseService.getPublicCourseVideo(parseCourseId.data, parseVideoId.data)
+  if (result.status === 'not_found') {
+    return res.status(404).json({ success: false, error: 'Video not found' })
+  }
+  if (result.status === 'forbidden') {
+    return res.status(403).json({ success: false, error: 'Video is not available without a subscription' })
+  }
+  res.json({ success: true, data: result.video })
 })
 
 router.get('/courses/:id', async (req, res) => {
@@ -66,7 +99,7 @@ router.get('/courses/:id', async (req, res) => {
   res.json({ success: true, data: course })
 })
 
-router.patch('/courses/:id', async (req, res) => {
+router.patch('/courses/:id', requireAdmin, async (req, res) => {
   const parseId = z.uuid().safeParse(req.params.id)
   if (!parseId.success) {
     return res.status(400).json({ success: false, error: 'Invalid course ID format' })
@@ -75,6 +108,16 @@ router.patch('/courses/:id', async (req, res) => {
   if (!parseBody.success) {
     return res.status(400).json({ success: false, error: parseBody.error.issues[0].message })
   }
+
+  // The teaser must be one of the course's own videos, so it can be watched
+  // from within the course context. Null clears the teaser.
+  if (parseBody.data.teaserVideoId) {
+    const inCourse = await courseService.isVideoInCourse(parseId.data, parseBody.data.teaserVideoId)
+    if (!inCourse) {
+      return res.status(400).json({ success: false, error: 'Teaser video must belong to this course' })
+    }
+  }
+
   const result = await courseService.patchCourse(parseId.data, parseBody.data)
   res.json({ success: true, data: result })
 })

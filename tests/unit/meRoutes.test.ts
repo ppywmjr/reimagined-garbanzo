@@ -122,7 +122,24 @@ describe('POST /me/subscriptions/sync', () => {
 
         expect(res.status).toBe(502)
         expect(res.body).toEqual({ success: false, error: 'Could not verify your payment with Stripe' })
+        expect(errSpy).toHaveBeenCalledWith(
+            '[Sync] failed to reconcile subscriptions:',
+            expect.any(Error),
+        )
         errSpy.mockRestore()
+    })
+})
+
+describe('router scoping', () => {
+    it('does not intercept non-/me routes with the auth middleware', async () => {
+        vi.mocked(getAuth).mockReturnValue({ userId: null, isAuthenticated: false } as any)
+
+        // An unknown path falls through to Express' default 404. If the /me
+        // auth middleware were mounted on '' instead of '/me' it would
+        // short-circuit this request with a 401.
+        const res = await request(app).get('/definitely-not-a-known-route')
+
+        expect(res.status).toBe(404)
     })
 })
 
@@ -223,6 +240,17 @@ describe('GET /me/courses/:id/videos', () => {
         expect(userCoursesService.userHasAccessToCourse).toHaveBeenCalledWith('user-123', COURSE_ID)
         expect(courseService.getCourseVideos).toHaveBeenCalledWith(COURSE_ID, 'user-123', expect.any(Number), expect.any(Number))
     })
+
+    it('returns 404 when the course no longer exists', async () => {
+        vi.mocked(getAuth).mockReturnValue({ userId: 'user-123', isAuthenticated: true } as any)
+        vi.mocked(userCoursesService.userHasAccessToCourse).mockResolvedValue(true)
+        vi.mocked(courseService.getCourseVideos).mockResolvedValue(null as any)
+
+        const res = await request(app).get(`/me/courses/${COURSE_ID}/videos`)
+
+        expect(res.status).toBe(404)
+        expect(res.body).toEqual({ success: false, error: 'Course not found' })
+    })
 })
 
 describe('GET /me/courses/:id/videos/:videoId', () => {
@@ -302,6 +330,47 @@ describe('POST /me/courses/:id/videos/:videoId/progress', () => {
         vi.mocked(getAuth).mockReturnValue({ userId: 'user-123', isAuthenticated: true } as any)
 
         const res = await request(app).post(`/me/courses/${COURSE_ID}/videos/${VIDEO_ID}/progress`).send({ watched: 'not-a-boolean' })
+
+        expect(res.status).toBe(400)
+        expect(res.body.success).toBe(false)
+        // The Zod issue message is surfaced, not the generic fallback
+        expect(res.body.error).toContain('boolean')
+        expect(res.body.error).not.toBe('Invalid request body')
+    })
+
+    it('returns 400 with the refine message when neither watched nor progressSecs is provided', async () => {
+        vi.mocked(getAuth).mockReturnValue({ userId: 'user-123', isAuthenticated: true } as any)
+
+        const res = await request(app).post(`/me/courses/${COURSE_ID}/videos/${VIDEO_ID}/progress`).send({})
+
+        expect(res.status).toBe(400)
+        expect(res.body).toEqual({
+            success: false,
+            error: 'At least one of watched or progressSecs must be provided',
+        })
+    })
+
+    it('accepts progressSecs alone (without watched)', async () => {
+        const progress = { id: 'progress-2', watched: false, progressSecs: 30 }
+        vi.mocked(getAuth).mockReturnValue({ userId: 'user-123', isAuthenticated: true } as any)
+        vi.mocked(userCoursesService.userHasAccessToCourse).mockResolvedValue(true)
+        vi.mocked(userVideoService.upsertVideoProgress).mockResolvedValue(progress)
+
+        const res = await request(app).post(`/me/courses/${COURSE_ID}/videos/${VIDEO_ID}/progress`).send({ progressSecs: 30 })
+
+        expect(res.status).toBe(204)
+        expect(userVideoService.upsertVideoProgress).toHaveBeenCalledWith(
+            'user-123',
+            COURSE_ID,
+            VIDEO_ID,
+            { progressSecs: 30 },
+        )
+    })
+
+    it('returns 400 for a negative progressSecs', async () => {
+        vi.mocked(getAuth).mockReturnValue({ userId: 'user-123', isAuthenticated: true } as any)
+
+        const res = await request(app).post(`/me/courses/${COURSE_ID}/videos/${VIDEO_ID}/progress`).send({ progressSecs: -5 })
 
         expect(res.status).toBe(400)
         expect(res.body.success).toBe(false)

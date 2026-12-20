@@ -67,6 +67,23 @@ describe('POST /signup', () => {
         expect(res.body).toEqual({ success: false, error: 'Forbidden' })
     })
 
+    it('rejects a clerkUserId mismatch even when the email matches the Clerk primary email', async () => {
+        // The globally mocked clerkClient returns primary email signup@test.com.
+        // A mismatched clerkUserId must be rejected by the id check itself —
+        // not accidentally pass because the email happens to match.
+        vi.mocked(getAuth).mockReturnValue({ userId: 'clerk_456', isAuthenticated: true } as any)
+        vi.mocked(userService.createUser).mockResolvedValue({ user: {} as any, created: true })
+
+        const res = await request(app).post('/signup').send({
+            clerkUserId: 'clerk_123',
+            email: 'signup@test.com',
+        })
+
+        expect(res.status).toBe(403)
+        expect(res.body).toEqual({ success: false, error: 'Forbidden' })
+        expect(userService.createUser).not.toHaveBeenCalled()
+    })
+
     it('returns 403 when email does not match Clerk primary email', async () => {
         vi.mocked(getAuth).mockReturnValue({ userId: 'clerk_123', isAuthenticated: true } as any)
         vi.mocked(clerkClient.users.getUser).mockResolvedValue(clerkUserMock as any)
@@ -80,6 +97,42 @@ describe('POST /signup', () => {
         expect(res.body).toEqual({ success: false, error: 'Forbidden' })
     })
 
+    it('returns 403 when no Clerk email matches primaryEmailAddressId', async () => {
+        vi.mocked(getAuth).mockReturnValue({ userId: 'clerk_123', isAuthenticated: true } as any)
+        vi.mocked(clerkClient.users.getUser).mockResolvedValue({
+            id: 'clerk_123',
+            emailAddresses: [{ id: 'email-1', emailAddress: 'test@example.com' }],
+            primaryEmailAddressId: 'email-missing',
+        } as any)
+
+        const res = await request(app).post('/signup').send({
+            clerkUserId: 'clerk_123',
+            email: 'test@example.com',
+        })
+
+        expect(res.status).toBe(403)
+        expect(res.body).toEqual({ success: false, error: 'Forbidden' })
+        expect(userService.createUser).not.toHaveBeenCalled()
+    })
+
+    it('matches against the email referenced by primaryEmailAddressId, not the first one', async () => {
+        const createdUser = { id: 'db-uuid', clerkUserId: 'clerk_123', email: 'other@example.com', displayName: null, createdAt: new Date(), updatedAt: new Date() }
+        vi.mocked(getAuth).mockReturnValue({ userId: 'clerk_123', isAuthenticated: true } as any)
+        vi.mocked(clerkClient.users.getUser).mockResolvedValue({
+            ...clerkUserMock,
+            primaryEmailAddressId: 'email-2',
+        } as any)
+        vi.mocked(userService.createUser).mockResolvedValue({ user: createdUser, created: true })
+
+        const res = await request(app).post('/signup').send({
+            clerkUserId: 'clerk_123',
+            email: 'other@example.com',
+        })
+
+        expect(res.status).toBe(201)
+        expect(res.body.success).toBe(true)
+    })
+
     it('creates the user and returns 201 on success', async () => {
         const createdUser = { id: 'db-uuid', clerkUserId: 'clerk_123', email: 'test@example.com', displayName: null, createdAt: new Date(), updatedAt: new Date() }
         vi.mocked(getAuth).mockReturnValue({ userId: 'clerk_123', isAuthenticated: true } as any)
@@ -89,6 +142,7 @@ describe('POST /signup', () => {
         const res = await request(app).post('/signup').send({
             clerkUserId: 'clerk_123',
             email: 'test@example.com',
+            displayName: 'Alice',
         })
 
         expect(res.status).toBe(201)
@@ -96,6 +150,10 @@ describe('POST /signup', () => {
         expect(res.body.data.id).toBe('db-uuid')
         expect(res.body.data.clerkUserId).toBe('clerk_123')
         expect(res.body.data.email).toBe('test@example.com')
+        // A short displayName must pass validation (max, not min)
+        expect(userService.createUser).toHaveBeenCalledWith(
+            expect.objectContaining({ displayName: 'Alice' }),
+        )
     })
 
     it('returns 200 when user already exists', async () => {

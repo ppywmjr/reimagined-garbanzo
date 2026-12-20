@@ -125,6 +125,11 @@ describe('fulfillCheckoutSession', () => {
   it('creates an active lifetime subscription (no billing period)', async () => {
     const result = await fulfillCheckoutSession(paidSession())
     expect(result).toEqual({ fulfilled: true })
+    expect(mockUserFindUnique).toHaveBeenCalledWith({ where: { clerkUserId: CLERK_USER_ID } })
+    expect(mockPlanFindUnique).toHaveBeenCalledWith({ where: { id: PLAN_ID }, select: { id: true } })
+    expect(mockSubscriptionFindFirst).toHaveBeenCalledWith({
+      where: expect.objectContaining({ planId: PLAN_ID }),
+    })
     expect(mockSubscriptionCreate).toHaveBeenCalledWith({
       data: {
         userId: 'db-user',
@@ -190,6 +195,17 @@ describe('syncUserSubscriptions', () => {
     mockUserFindUnique.mockResolvedValue({ stripeCustomerId: null })
     const result = await syncUserSubscriptions(CLERK_USER_ID)
     expect(result).toEqual({ synced: 0 })
+    expect(mockUserFindUnique).toHaveBeenCalledWith({
+      where: { clerkUserId: CLERK_USER_ID },
+      select: { stripeCustomerId: true },
+    })
+    expect(mockSessionsList).not.toHaveBeenCalled()
+  })
+
+  it('returns 0 when the user row does not exist at all', async () => {
+    mockUserFindUnique.mockResolvedValue(null)
+    const result = await syncUserSubscriptions(CLERK_USER_ID)
+    expect(result).toEqual({ synced: 0 })
     expect(mockSessionsList).not.toHaveBeenCalled()
   })
 
@@ -226,6 +242,18 @@ describe('syncUserSubscriptions', () => {
     // ownership resolved via client_reference_id, so fulfilment proceeds
     expect(result).toEqual({ synced: 1 })
     expect(mockSubscriptionCreate).toHaveBeenCalledTimes(1)
+  })
+
+  it('resolves the owner via client_reference_id when metadata is entirely absent', async () => {
+    // session.metadata is undefined — the ownership check must not throw on
+    // metadata.clerkUserId and fall back to client_reference_id instead.
+    mockSessionsRetrieve.mockResolvedValue(
+      paidSession({ metadata: undefined, client_reference_id: CLERK_USER_ID }),
+    )
+    const result = await syncUserSubscriptions(CLERK_USER_ID, 'cs_test_1')
+    // Ownership matched, but fulfilment stops at missing plan metadata
+    expect(result).toEqual({ synced: 0 })
+    expect(mockSessionsRetrieve).toHaveBeenCalledWith('cs_test_1')
   })
 
   it('refuses when metadata lacks the user id and client_reference_id belongs to someone else', async () => {

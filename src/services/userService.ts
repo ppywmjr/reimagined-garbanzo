@@ -36,3 +36,16 @@ export async function getAllUsers(limit: number, offset: number) {
 export async function getUserById(id: string) {
   return getPrismaClient().user.findUnique({ where: { id } })
 }
+
+/**
+ * Whether the Clerk user exists in the local users table and carries the
+ * superAdmin flag. Used by the requireAdmin middleware to gate content
+ * management routes (POST/PATCH /courses).
+ */
+export async function isSuperAdmin(clerkUserId: string): Promise<boolean> {
+  const user = await getPrismaClient().user.findUnique({
+    where: { clerkUserId },
+    select: { superAdmin: true },
+  })
+  return user?.superAdmin ?? false
+}

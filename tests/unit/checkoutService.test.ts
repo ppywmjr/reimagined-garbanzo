@@ -22,6 +22,7 @@ const mockPlanFindUnique = vi.fn()
 const mockUserFindUnique = vi.fn()
 const mockUserUpdate = vi.fn()
 const mockCustomersCreate = vi.fn()
+const mockCustomersUpdate = vi.fn()
 const mockSessionsCreate = vi.fn()
 
 function applyMocks(plan: Record<string, unknown> | null = null) {
@@ -32,7 +33,7 @@ function applyMocks(plan: Record<string, unknown> | null = null) {
   mockPlanFindUnique.mockResolvedValue(plan)
   vi.mocked(isStripeConfigured).mockReturnValue(true)
   vi.mocked(getStripeClient).mockReturnValue({
-    customers: { create: mockCustomersCreate },
+    customers: { create: mockCustomersCreate, update: mockCustomersUpdate },
     checkout: { sessions: { create: mockSessionsCreate } },
   } as any)
 }
@@ -52,6 +53,10 @@ describe('createCheckoutUrl', () => {
     applyMocks(null)
     const result = await createCheckoutUrl(PLAN_ID, CLERK_USER_ID)
     expect(result).toEqual({ notFound: true })
+    expect(mockPlanFindUnique).toHaveBeenCalledWith({
+      where: { id: PLAN_ID },
+      select: { id: true, isActive: true, stripePriceId: true },
+    })
     expect(mockSessionsCreate).not.toHaveBeenCalled()
   })
 
@@ -106,19 +111,22 @@ describe('createCheckoutUrl', () => {
     expect(params.payment_method_collection).toBeUndefined()
   })
 
-  it('prefills the checkout email from the current DB email', async () => {
+  it('refreshes the Stripe customer email from the current DB email', async () => {
     applyMocks({ id: PLAN_ID, isActive: true, stripePriceId: PRICE_ID })
     mockUserFindUnique.mockResolvedValue({ id: 'db-user', stripeCustomerId: CUSTOMER_ID, email: 'current@b.c' })
+    mockCustomersUpdate.mockResolvedValue({})
     mockSessionsCreate.mockResolvedValue({ id: 'cs_test_email', url: 'https://checkout.stripe.com/pay/cs_test_email' })
 
     await createCheckoutUrl(PLAN_ID, CLERK_USER_ID)
 
+    // The email travels on the customer record, never alongside `customer`
+    expect(mockCustomersUpdate).toHaveBeenCalledWith(CUSTOMER_ID, { email: 'current@b.c' })
     const params = mockSessionsCreate.mock.calls[0][0]
     expect(params.customer).toBe(CUSTOMER_ID)
-    expect(params.customer_email).toBe('current@b.c')
+    expect(params.customer_email).toBeUndefined()
   })
 
-  it('does not prefill a placeholder email', async () => {
+  it('does not touch the customer email for placeholder addresses', async () => {
     applyMocks({ id: PLAN_ID, isActive: true, stripePriceId: PRICE_ID })
     mockUserFindUnique.mockResolvedValue({
       id: 'db-user',
@@ -129,17 +137,18 @@ describe('createCheckoutUrl', () => {
 
     await createCheckoutUrl(PLAN_ID, CLERK_USER_ID)
 
-    const params = mockSessionsCreate.mock.calls[0][0]
-    expect(params.customer_email).toBeUndefined()
+    expect(mockCustomersUpdate).not.toHaveBeenCalled()
+    expect(mockSessionsCreate.mock.calls[0][0].customer_email).toBeUndefined()
   })
 
-  it('does not prefill an email when the user has none', async () => {
+  it('does not update the customer email when the user has none', async () => {
     applyMocks({ id: PLAN_ID, isActive: true, stripePriceId: PRICE_ID })
     mockUserFindUnique.mockResolvedValue({ id: 'db-user', stripeCustomerId: CUSTOMER_ID, email: null })
     mockSessionsCreate.mockResolvedValue({ id: 'cs_test_noemail', url: 'https://checkout.stripe.com/pay/cs_test_noemail' })
 
     await createCheckoutUrl(PLAN_ID, CLERK_USER_ID)
 
+    expect(mockCustomersUpdate).not.toHaveBeenCalled()
     expect(mockSessionsCreate.mock.calls[0][0].customer_email).toBeUndefined()
   })
 
@@ -153,6 +162,7 @@ describe('createCheckoutUrl', () => {
     const result = await createCheckoutUrl(PLAN_ID, CLERK_USER_ID)
 
     expect(result).toEqual({ checkoutUrl: 'https://checkout.stripe.com/pay/cs_test_2' })
+    expect(mockUserFindUnique).toHaveBeenCalledWith({ where: { clerkUserId: CLERK_USER_ID } })
     expect(mockCustomersCreate).toHaveBeenCalledWith({
       metadata: { clerkUserId: CLERK_USER_ID },
       email: 'a@b.c',
@@ -165,7 +175,8 @@ describe('createCheckoutUrl', () => {
   })
 
   it('strips trailing slashes from DOMAIN when building URLs', async () => {
-    process.env.DOMAIN = 'https://example.vercel.app/'
+    // Multiple trailing slashes must all be stripped, not just one
+    process.env.DOMAIN = 'https://example.vercel.app//'
     applyMocks({ id: PLAN_ID, isActive: true, stripePriceId: PRICE_ID })
     mockUserFindUnique.mockResolvedValue({ id: 'db-user', stripeCustomerId: CUSTOMER_ID, email: 'a@b.c' })
     mockSessionsCreate.mockResolvedValue({ id: 'cs_test_4', url: 'https://checkout.stripe.com/pay/cs_test_4' })

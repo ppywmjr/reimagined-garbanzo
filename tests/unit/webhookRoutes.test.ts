@@ -97,7 +97,10 @@ describe('POST /webhooks/stripe', () => {
 
     expect(res.status).toBe(400)
     expect(res.body).toEqual({ error: 'Invalid signature' })
-    expect(errSpy).toHaveBeenCalled()
+    expect(errSpy).toHaveBeenCalledWith(
+      '[Stripe webhook] signature verification failed:',
+      'signature mismatch',
+    )
     errSpy.mockRestore()
     expect(mockWebhookCreate).not.toHaveBeenCalled()
   })
@@ -137,7 +140,7 @@ describe('POST /webhooks/stripe', () => {
       .send(Buffer.from('{}'))
     expect(res.status).toBe(500)
     expect(res.body).toEqual({ error: 'Webhook not configured' })
-    expect(errSpy).toHaveBeenCalled()
+    expect(errSpy).toHaveBeenCalledWith('[Stripe webhook] STRIPE_WEBHOOK_SECRET is not set')
     errSpy.mockRestore()
   })
 
@@ -207,6 +210,28 @@ describe('POST /webhooks/stripe', () => {
     warnSpy.mockRestore()
   })
 
+  it('does not warn for an unfulfilled already_subscribed outcome', async () => {
+    // already_subscribed is never a warning-worthy condition, fulfilled or not
+    mockConstructEvent.mockReturnValue(stripeEvent())
+    mockFulfill.mockResolvedValue({ fulfilled: false, reason: 'already_subscribed' })
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    const res = await request(buildApp())
+      .post('/webhooks/stripe')
+      .set('Content-Type', 'application/json')
+      .set('stripe-signature', 'sig')
+      .send(Buffer.from('{}'))
+
+    expect(res.status).toBe(200)
+    expect(warnSpy).not.toHaveBeenCalled()
+    expect(mockWebhookUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ status: 'processed' }),
+      }),
+    )
+    warnSpy.mockRestore()
+  })
+
   it('acknowledges duplicate deliveries of processed events without reprocessing', async () => {
     mockConstructEvent.mockReturnValue(stripeEvent())
     mockWebhookCreate.mockRejectedValue(p2002Error())
@@ -254,6 +279,43 @@ describe('POST /webhooks/stripe', () => {
     expect(mockFulfill).not.toHaveBeenCalled()
   })
 
+  it('rethrows a P2002-coded error that is not a Prisma known request error', async () => {
+    // Only genuine Prisma P2002 errors take the duplicate-delivery path; a
+    // plain error that merely carries code 'P2002' must still be rethrown.
+    mockConstructEvent.mockReturnValue(stripeEvent())
+    mockWebhookCreate.mockRejectedValue(Object.assign(new Error('unique'), { code: 'P2002' }))
+
+    const res = await request(buildApp())
+      .post('/webhooks/stripe')
+      .set('Content-Type', 'application/json')
+      .set('stripe-signature', 'sig')
+      .send(Buffer.from('{}'))
+
+    expect(res.status).toBe(500)
+    expect(mockWebhookFindUnique).not.toHaveBeenCalled()
+    expect(mockFulfill).not.toHaveBeenCalled()
+  })
+
+  it('rethrows a Prisma known request error with a code other than P2002', async () => {
+    mockConstructEvent.mockReturnValue(stripeEvent())
+    mockWebhookCreate.mockRejectedValue(
+      new Prisma.PrismaClientKnownRequestError('FK constraint failed', {
+        code: 'P2003',
+        clientVersion: '7.8.0',
+      }),
+    )
+
+    const res = await request(buildApp())
+      .post('/webhooks/stripe')
+      .set('Content-Type', 'application/json')
+      .set('stripe-signature', 'sig')
+      .send(Buffer.from('{}'))
+
+    expect(res.status).toBe(500)
+    expect(mockWebhookFindUnique).not.toHaveBeenCalled()
+    expect(mockFulfill).not.toHaveBeenCalled()
+  })
+
   it('reprocesses events whose first attempt failed', async () => {
     mockConstructEvent.mockReturnValue(stripeEvent())
     mockWebhookCreate.mockRejectedValue(p2002Error())
@@ -272,6 +334,7 @@ describe('POST /webhooks/stripe', () => {
   it('returns 500 (for Stripe retry) and marks the event failed when fulfilment throws', async () => {
     mockConstructEvent.mockReturnValue(stripeEvent())
     mockFulfill.mockRejectedValue(new Error('db down'))
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
 
     const res = await request(buildApp())
       .post('/webhooks/stripe')
@@ -287,6 +350,11 @@ describe('POST /webhooks/stripe', () => {
         data: { status: 'failed' },
       }),
     )
+    expect(errSpy).toHaveBeenCalledWith(
+      expect.stringContaining('failed to process checkout.session.completed'),
+      expect.any(Error),
+    )
+    errSpy.mockRestore()
   })
 
   it('acknowledges unhandled event types without fulfilment', async () => {
