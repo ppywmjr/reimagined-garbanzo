@@ -54,10 +54,10 @@ Prefer the `ai:*` scripts when running from an agent: they truncate output to ke
 ### Current files
 
 <!-- AUTO:SRC:BEGIN -->
-- `src/lib/` — auth-helper.ts, prisma.ts, resend.ts, stripe.ts, subscriptionFilter.ts, validate.ts
+- `src/lib/` — auth-helper.ts, prisma.ts, resend.ts, stripe.ts, subscriptionFilter.ts, validate.ts, videoRelease.ts
 - `src/middleware/` — internalApiKey.ts, logger.ts, requireAdmin.ts
-- `src/routes/` — checkoutRoutes.ts, courseRoutes.ts, meRoutes.ts, planRoutes.ts, userRoutes.ts, webhookRoutes.ts
-- `src/services/` — activationCodeService.ts, checkoutService.ts, courseService.ts, emailService.ts, fulfillmentService.ts, planService.ts, userCoursesService.ts, userService.ts, userSubscriptionService.ts, userVideoService.ts
+- `src/routes/` — checkoutRoutes.ts, courseRoutes.ts, internalRoutes.ts, meRoutes.ts, planRoutes.ts, userRoutes.ts, webhookRoutes.ts
+- `src/services/` — activationCodeService.ts, checkoutService.ts, courseService.ts, emailService.ts, fulfillmentService.ts, planService.ts, releaseEmailService.ts, userCoursesService.ts, userService.ts, userSubscriptionService.ts, userVideoService.ts
 - `src/app.ts`
 - `src/index.ts`
 <!-- AUTO:SRC:END -->
@@ -65,8 +65,8 @@ Prefer the `ai:*` scripts when running from an agent: they truncate output to ke
 ### Data model
 
 <!-- AUTO:PRISMA:BEGIN -->
-- models: User, Plan, Course, PlanCourse, Video, CourseVideo, UserVideoProgress, Subscription, ActivationCode, WebhookEvent
-- enums: BillingInterval, SubscriptionStatus, WebhookStatus
+- models: User, Plan, Course, PlanCourse, Video, CourseVideo, UserVideoProgress, Subscription, ActivationCode, WebhookEvent, ReleaseEmail
+- enums: BillingInterval, SubscriptionStatus, WebhookStatus, ReleaseMode, CohortMode, EmailStatus
 <!-- AUTO:PRISMA:END -->
 
 Prices are stored in pence; access checks combine subscription `status` with `currentPeriodEnd` (access continues until the period ends after cancellation).
