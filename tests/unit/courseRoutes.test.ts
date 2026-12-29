@@ -13,6 +13,7 @@ vi.mock('../../src/services/courseService.js', () => ({
     isVideoInCourse: vi.fn(),
     createCourse: vi.fn(),
     patchCourse: vi.fn(),
+    getCurrentPlanForCourse: vi.fn(),
 }))
 
 vi.mock('../../src/services/userService.js', () => ({
@@ -733,5 +734,44 @@ describe('GET /courses/:id/videos when the course is missing', () => {
 
         expect(res.status).toBe(404)
         expect(res.body).toEqual({ success: false, error: 'Course not found' })
+    })
+})
+
+describe('GET /courses/:id/plans/current', () => {
+    it('returns the currently-sellable plan', async () => {
+        const plan = { id: 'plan-1', name: 'Early Cohort', pricePence: 2500 }
+        vi.mocked(courseService.getCurrentPlanForCourse).mockResolvedValue(plan as any)
+
+        const res = await request(app).get(`/courses/${COURSE_ID}/plans/current`)
+
+        expect(res.status).toBe(200)
+        expect(res.body).toEqual({ success: true, data: plan })
+        expect(courseService.getCurrentPlanForCourse).toHaveBeenCalledWith(COURSE_ID)
+    })
+
+    it('returns null data when the course has no active plans', async () => {
+        vi.mocked(courseService.getCurrentPlanForCourse).mockResolvedValue(null)
+
+        const res = await request(app).get(`/courses/${COURSE_ID}/plans/current`)
+
+        expect(res.status).toBe(200)
+        expect(res.body).toEqual({ success: true, data: null })
+    })
+
+    it('returns 404 when the course does not exist', async () => {
+        vi.mocked(courseService.getCurrentPlanForCourse).mockResolvedValue(undefined)
+
+        const res = await request(app).get(`/courses/${COURSE_ID}/plans/current`)
+
+        expect(res.status).toBe(404)
+        expect(res.body).toEqual({ success: false, error: 'Course not found' })
+    })
+
+    it('returns 400 for an invalid course id', async () => {
+        const res = await request(app).get('/courses/not-a-uuid/plans/current')
+
+        expect(res.status).toBe(400)
+        expect(res.body).toEqual({ success: false, error: 'Invalid course ID format' })
+        expect(courseService.getCurrentPlanForCourse).not.toHaveBeenCalled()
     })
 })

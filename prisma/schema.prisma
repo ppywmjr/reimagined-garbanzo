@@ -30,6 +30,21 @@ enum WebhookStatus {
   failed
 }
 
+enum ReleaseMode {
+  instant
+  daily_drip
+}
+
+enum CohortMode {
+  fixed_date
+  purchase_date
+}
+
+enum EmailStatus {
+  sent
+  failed
+}
+
 model User {
   id               String              @id @default(uuid()) @db.Uuid
   clerkUserId      String              @unique @map("clerk_user_id")
@@ -59,6 +74,9 @@ model Plan {
   pricePence      Int?             @map("price_pence")
   isActive        Boolean          @default(true) @map("is_active")
   thumbnail       String?
+  releaseMode     ReleaseMode      @default(instant) @map("release_mode")
+  cohortMode      CohortMode?      @map("cohort_mode")
+  cohortStartDate DateTime?        @map("cohort_start_date") @db.Timestamptz
   createdAt       DateTime         @default(now()) @map("created_at") @db.Timestamptz
   deactivatedAt   DateTime?        @map("deactivated_at") @db.Timestamptz
   subscriptions   Subscription[]
@@ -69,19 +87,22 @@ model Plan {
 }
 
 model Course {
-  id            String        @id @default(uuid()) @db.Uuid
-  title         String
-  description   String?
-  thumbnail     String?
-  sortOrder     Int           @default(0) @map("sort_order")
-  isPublished   Boolean       @default(false) @map("is_published")
-  isFree        Boolean       @default(false) @map("is_free")
-  teaserVideoId String?       @unique @map("teaser_video_id")
-  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt     DateTime      @updatedAt @map("updated_at") @db.Timestamptz
-  teaserVideo   Video?        @relation("CourseTeaserVideo", fields: [teaserVideoId], references: [id])
-  courseVideos  CourseVideo[]
-  planCourses   PlanCourse[]
+  id                   String        @id @default(uuid()) @db.Uuid
+  title                String
+  description          String?
+  thumbnail            String?
+  sortOrder            Int           @default(0) @map("sort_order")
+  isPublished          Boolean       @default(false) @map("is_published")
+  isFree               Boolean       @default(false) @map("is_free")
+  releaseMode          ReleaseMode   @default(instant) @map("release_mode")
+  videoReleaseDayCount Int?          @map("video_release_day_count")
+  teaserVideoId        String?       @unique @map("teaser_video_id")
+  createdAt            DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt            DateTime      @updatedAt @map("updated_at") @db.Timestamptz
+  teaserVideo          Video?        @relation("CourseTeaserVideo", fields: [teaserVideoId], references: [id])
+  courseVideos         CourseVideo[]
+  planCourses          PlanCourse[]
+  releaseEmails        ReleaseEmail[]
 
   @@map("courses")
 }
@@ -107,6 +128,7 @@ model Video {
   userProgress  UserVideoProgress[]
   courseVideos  CourseVideo[]
   teaserCourses Course[]            @relation("CourseTeaserVideo")
+  releaseEmails ReleaseEmail[]
 
   @@map("videos")
 }
@@ -145,10 +167,12 @@ model Subscription {
   currentPeriodStart   DateTime?          @map("current_period_start") @db.Timestamptz
   currentPeriodEnd     DateTime?          @map("current_period_end") @db.Timestamptz
   cancelledAt          DateTime?          @map("cancelled_at") @db.Timestamptz
+  cohortStartDate      DateTime?          @map("cohort_start_date") @db.Timestamptz
   createdAt            DateTime           @default(now()) @map("created_at") @db.Timestamptz
   updatedAt            DateTime           @updatedAt @map("updated_at") @db.Timestamptz
   user                 User               @relation(fields: [userId], references: [id])
   plan                 Plan               @relation(fields: [planId], references: [id])
+  releaseEmails        ReleaseEmail[]
 
   @@index([userId])
   @@index([status])
@@ -179,4 +203,21 @@ model WebhookEvent {
 
   @@index([status])
   @@map("webhook_events")
+}
+
+model ReleaseEmail {
+  id             String       @id @default(uuid()) @db.Uuid
+  subscriptionId String       @map("subscription_id") @db.Uuid
+  videoId        String       @map("video_id") @db.Uuid
+  courseId       String       @map("course_id") @db.Uuid
+  dayIndex       Int          @map("day_index")
+  status         EmailStatus  @default(sent)
+  sentAt         DateTime     @default(now()) @map("sent_at") @db.Timestamptz
+  subscription   Subscription @relation(fields: [subscriptionId], references: [id])
+  video          Video        @relation(fields: [videoId], references: [id])
+  course         Course       @relation(fields: [courseId], references: [id])
+
+  @@unique([subscriptionId, videoId])
+  @@index([courseId])
+  @@map("release_emails")
 }

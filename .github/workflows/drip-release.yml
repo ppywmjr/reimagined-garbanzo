@@ -1,0 +1,73 @@
+name: Drip release emails
+
+# Triggers the daily drip-release email pass on the Express backend.
+#
+# Railway's free tier has no cron jobs, so an external scheduler calls the
+# token-protected internal endpoint instead — and because Railway free
+# services sleep when idle, this external request is also what wakes the
+# service up. The endpoint is idempotent (ReleaseEmail unique constraint +
+# delta logic), so running it twice a day is a deliberate safety net against
+# GitHub's schedule delays and against a single failed run.
+#
+# Required repository secret:
+#   INTERNAL_API_SECRET — same value as the backend's INTERNAL_API_SECRET
+#                         env var (sent as the x-internal-api-key header).
+# Optional repository variable:
+#   DRIP_EMAILS_URL — backend base URL (defaults to the production Railway URL).
+
+on:
+  schedule:
+    # 06:05 and 18:05 UTC daily (~06:05/18:05 London in winter, one hour
+    # ahead in BST — the email pass is timezone-agnostic, only the day
+    # boundary at London midnight matters).
+    - cron: '5 6,18 * * *'
+  workflow_dispatch: {}
+
+jobs:
+  drip-emails:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Trigger drip email pass (with wake-up retries)
+        env:
+          INTERNAL_API_SECRET: ${{ secrets.INTERNAL_API_SECRET }}
+          DRIP_EMAILS_URL: ${{ vars.DRIP_EMAILS_URL || 'https://reimagined-garbanzo-production.up.railway.app' }}
+        run: |
+          set -u
+          if [ -z "${INTERNAL_API_SECRET:-}" ]; then
+            echo "::error::INTERNAL_API_SECRET repository secret is not set"
+            exit 1
+          fi
+
+          url="${DRIP_EMAILS_URL}/internal/drip/emails"
+          max_attempts=6
+          attempt=1
+          while [ "$attempt" -le "$max_attempts" ]; do
+            echo "Attempt ${attempt}/${max_attempts}: POST ${url}"
+            http_code=$(curl -sS -o response.json -w '%{http_code}' \
+              --max-time 120 \
+              -X POST "$url" \
+              -H "x-internal-api-key: ${INTERNAL_API_SECRET}" \
+              -H 'Content-Type: application/json' || echo "000")
+
+            if [ "$http_code" -ge 200 ] && [ "$http_code" -lt 300 ]; then
+              echo "Success (HTTP ${http_code}):"
+              cat response.json
+              exit 0
+            fi
+
+            echo "Got HTTP ${http_code}; response body:"
+            cat response.json 2>/dev/null || true
+
+            if [ "$attempt" -eq "$max_attempts" ]; then
+              echo "::error::Drip email pass failed after ${max_attempts} attempts (last HTTP ${http_code})"
+              exit 1
+            fi
+
+            # The service may be asleep (Railway free tier): back off and
+            # retry so the wake-up request has time to boot the app.
+            sleep_seconds=$(( attempt * 15 ))
+            echo "Retrying in ${sleep_seconds}s..."
+            sleep "$sleep_seconds"
+            attempt=$(( attempt + 1 ))
+          done

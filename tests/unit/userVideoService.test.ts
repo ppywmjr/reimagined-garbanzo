@@ -1,4 +1,4 @@
-import { vi, describe, it, expect, beforeEach } from 'vitest'
+import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest'
 
 vi.mock('../../src/lib/prisma.js', () => ({
     getPrismaClient: vi.fn(),
@@ -9,24 +9,184 @@ import {
     userHasAccessToVideo,
     upsertVideoProgress,
     buildVideoAccessWhere,
+    isVideoReleasedForUser,
+    getCourseCohortStart,
 } from '../../src/services/userVideoService.js'
 
 const mockCourseVideoFindFirst = vi.fn()
+const mockCourseVideoCount = vi.fn()
+const mockSubscriptionFindFirst = vi.fn()
 const mockUserFindUniqueOrThrow = vi.fn()
 const mockUserVideoProgressUpsert = vi.fn()
 
 beforeEach(() => {
-    vi.mocked(getPrismaClient).mockReturnValue({
-        courseVideo: { findFirst: mockCourseVideoFindFirst },
-        user: { findUniqueOrThrow: mockUserFindUniqueOrThrow },
-        userVideoProgress: { upsert: mockUserVideoProgressUpsert },
-    } as any)
     vi.clearAllMocks()
     vi.mocked(getPrismaClient).mockReturnValue({
-        courseVideo: { findFirst: mockCourseVideoFindFirst },
+        courseVideo: { findFirst: mockCourseVideoFindFirst, count: mockCourseVideoCount },
+        subscription: { findFirst: mockSubscriptionFindFirst },
         user: { findUniqueOrThrow: mockUserFindUniqueOrThrow },
         userVideoProgress: { upsert: mockUserVideoProgressUpsert },
     } as any)
+})
+
+describe('isVideoReleasedForUser', () => {
+    const cohortStart = new Date('2027-01-18T00:00:00.000Z')
+
+    afterEach(() => {
+        vi.useRealTimers()
+    })
+
+    function dripCourseVideo(position: number) {
+        mockCourseVideoFindFirst.mockResolvedValue({
+            position,
+            course: { releaseMode: 'daily_drip', videoReleaseDayCount: 3 },
+        })
+    }
+
+    it('returns false when the video is not part of the course', async () => {
+        mockCourseVideoFindFirst.mockResolvedValue(null)
+
+        expect(await isVideoReleasedForUser('clerk_123', 'course_1', 'v1')).toBe(false)
+    })
+
+    it('returns true for any video on a non-drip course', async () => {
+        mockCourseVideoFindFirst.mockResolvedValue({
+            position: 3,
+            course: { releaseMode: 'instant', videoReleaseDayCount: null },
+        })
+
+        expect(await isVideoReleasedForUser('clerk_123', 'course_1', 'v1')).toBe(true)
+    })
+
+    it('returns false when the user has no subscription on a drip course', async () => {
+        dripCourseVideo(1)
+        mockSubscriptionFindFirst.mockResolvedValue(null)
+
+        expect(await isVideoReleasedForUser('clerk_123', 'course_1', 'v1')).toBe(false)
+    })
+
+    it('returns false before the cohort starts (early buyer)', async () => {
+        vi.useFakeTimers()
+        vi.setSystemTime(new Date('2027-01-17T12:00:00Z'))
+        dripCourseVideo(1)
+        mockSubscriptionFindFirst.mockResolvedValue({ cohortStartDate: cohortStart })
+        mockCourseVideoCount.mockResolvedValue(0)
+
+        expect(await isVideoReleasedForUser('clerk_123', 'course_1', 'v1')).toBe(false)
+    })
+
+    it('returns true for a released video mid-course and false for an unreleased one', async () => {
+        vi.useFakeTimers()
+        // Cohort day 2 → videos at rank 1-2 released, rank 3 not.
+        vi.setSystemTime(new Date('2027-01-19T09:00:00Z'))
+        mockSubscriptionFindFirst.mockResolvedValue({ cohortStartDate: cohortStart })
+
+        dripCourseVideo(2)
+        mockCourseVideoCount.mockResolvedValue(1) // rank 2
+        expect(await isVideoReleasedForUser('clerk_123', 'course_1', 'v2')).toBe(true)
+
+        dripCourseVideo(3)
+        mockCourseVideoCount.mockResolvedValue(2) // rank 3
+        expect(await isVideoReleasedForUser('clerk_123', 'course_1', 'v3')).toBe(false)
+    })
+
+    it('returns true for the course teaser on a drip course (free sample, never drip-locked)', async () => {
+        vi.useFakeTimers()
+        // Before the cohort starts — the teaser is still the free sample.
+        vi.setSystemTime(new Date('2027-01-17T12:00:00Z'))
+        mockCourseVideoFindFirst.mockResolvedValue({
+            position: 4,
+            course: { releaseMode: 'daily_drip', videoReleaseDayCount: 3, teaserVideoId: 'teaser-1' },
+        })
+        mockSubscriptionFindFirst.mockResolvedValue({ cohortStartDate: cohortStart })
+
+        expect(await isVideoReleasedForUser('clerk_123', 'course_1', 'teaser-1')).toBe(true)
+    })
+
+    it('returns true for every video when the subscription has no cohort', async () => {
+        vi.useFakeTimers()
+        vi.setSystemTime(new Date('2026-12-01T09:00:00Z'))
+        dripCourseVideo(3)
+        mockSubscriptionFindFirst.mockResolvedValue({ cohortStartDate: null })
+
+        expect(await isVideoReleasedForUser('clerk_123', 'course_1', 'v3')).toBe(true)
+    })
+
+    it('looks up the course video with the fields the drip check needs', async () => {
+        dripCourseVideo(1)
+        mockSubscriptionFindFirst.mockResolvedValue({ cohortStartDate: null })
+
+        await isVideoReleasedForUser('clerk_123', 'course_1', 'v1')
+
+        expect(mockCourseVideoFindFirst).toHaveBeenCalledWith({
+            where: { courseId: 'course_1', videoId: 'v1' },
+            select: {
+                position: true,
+                course: { select: { releaseMode: true, videoReleaseDayCount: true, teaserVideoId: true } },
+            },
+        })
+    })
+
+    it('falls back to the course video count when videoReleaseDayCount is null', async () => {
+        vi.useFakeTimers()
+        // Cohort Jan 18, now Jan 19 → 2 videos released.
+        vi.setSystemTime(new Date('2027-01-19T09:00:00Z'))
+        mockCourseVideoFindFirst.mockResolvedValue({
+            position: 2,
+            course: { releaseMode: 'daily_drip', videoReleaseDayCount: null, teaserVideoId: null },
+        })
+        mockSubscriptionFindFirst.mockResolvedValue({ cohortStartDate: new Date('2027-01-18T00:00:00.000Z') })
+        mockCourseVideoCount.mockResolvedValue(2)
+
+        expect(await isVideoReleasedForUser('clerk_123', 'course_1', 'v2')).toBe(true)
+        expect(mockCourseVideoCount).toHaveBeenCalledWith({ where: { courseId: 'course_1' } })
+    })
+
+    it('falls back to the count when videoReleaseDayCount is undefined', async () => {
+        vi.useFakeTimers()
+        // Cohort Jan 18, now Jan 19 → 2 videos released.
+        vi.setSystemTime(new Date('2027-01-19T09:00:00Z'))
+        mockCourseVideoFindFirst.mockResolvedValue({
+            position: 2,
+            course: { releaseMode: 'daily_drip', videoReleaseDayCount: undefined, teaserVideoId: null },
+        })
+        mockSubscriptionFindFirst.mockResolvedValue({ cohortStartDate: new Date('2027-01-18T00:00:00.000Z') })
+        mockCourseVideoCount.mockResolvedValue(2)
+
+        expect(await isVideoReleasedForUser('clerk_123', 'course_1', 'v2')).toBe(true)
+    })
+})
+
+describe('getCourseCohortStart', () => {
+    it('returns undefined when the user has no active subscription on the course', async () => {
+        mockSubscriptionFindFirst.mockResolvedValue(null)
+
+        expect(await getCourseCohortStart('clerk_123', 'course_1')).toBeUndefined()
+        expect(mockSubscriptionFindFirst).toHaveBeenCalledWith({
+            where: {
+                user: { clerkUserId: 'clerk_123' },
+                status: { in: ['active', 'trialing'] },
+                AND: [
+                    { OR: [{ currentPeriodStart: null }, { currentPeriodStart: { lte: expect.any(Date) } }] },
+                    { OR: [{ currentPeriodEnd: null }, { currentPeriodEnd: { gte: expect.any(Date) } }] },
+                ],
+                plan: { planCourses: { some: { courseId: 'course_1' } } },
+            },
+            orderBy: { cohortStartDate: { sort: 'asc', nulls: 'first' } },
+            select: { cohortStartDate: true },
+        })
+    })
+
+    it('returns null when the subscription carries no cohort', async () => {
+        mockSubscriptionFindFirst.mockResolvedValue({ cohortStartDate: null })
+        expect(await getCourseCohortStart('clerk_123', 'course_1')).toBeNull()
+    })
+
+    it('returns the stamped cohort start date', async () => {
+        const cohort = new Date('2027-01-18T00:00:00.000Z')
+        mockSubscriptionFindFirst.mockResolvedValue({ cohortStartDate: cohort })
+        expect(await getCourseCohortStart('clerk_123', 'course_1')).toBe(cohort)
+    })
 })
 
 describe('userHasAccessToVideo', () => {

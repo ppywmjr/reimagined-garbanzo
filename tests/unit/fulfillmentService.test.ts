@@ -10,7 +10,7 @@ vi.mock('../../src/lib/stripe.js', () => ({
 
 import { getPrismaClient } from '../../src/lib/prisma.js'
 import { getStripeClient } from '../../src/lib/stripe.js'
-import { fulfillCheckoutSession, syncUserSubscriptions } from '../../src/services/fulfillmentService.js'
+import { fulfillCheckoutSession, syncUserSubscriptions, computeCohortStart } from '../../src/services/fulfillmentService.js'
 import type Stripe from 'stripe'
 
 const CLERK_USER_ID = 'user_123'
@@ -54,7 +54,13 @@ beforeEach(() => {
   vi.clearAllMocks()
   applyMocks()
   mockUserFindUnique.mockResolvedValue(DB_USER)
-  mockPlanFindUnique.mockResolvedValue({ id: PLAN_ID })
+  // Default: a plain instant-release plan (no drip cohort).
+  mockPlanFindUnique.mockResolvedValue({
+    id: PLAN_ID,
+    releaseMode: 'instant',
+    cohortMode: null,
+    cohortStartDate: null,
+  })
   mockSubscriptionFindFirst.mockResolvedValue(null)
   mockSubscriptionCreate.mockResolvedValue({})
 })
@@ -126,7 +132,10 @@ describe('fulfillCheckoutSession', () => {
     const result = await fulfillCheckoutSession(paidSession())
     expect(result).toEqual({ fulfilled: true })
     expect(mockUserFindUnique).toHaveBeenCalledWith({ where: { clerkUserId: CLERK_USER_ID } })
-    expect(mockPlanFindUnique).toHaveBeenCalledWith({ where: { id: PLAN_ID }, select: { id: true } })
+    expect(mockPlanFindUnique).toHaveBeenCalledWith({
+      where: { id: PLAN_ID },
+      select: { id: true, releaseMode: true, cohortMode: true, cohortStartDate: true },
+    })
     expect(mockSubscriptionFindFirst).toHaveBeenCalledWith({
       where: expect.objectContaining({ planId: PLAN_ID }),
     })
@@ -138,7 +147,63 @@ describe('fulfillCheckoutSession', () => {
         status: 'active',
         currentPeriodStart: null,
         currentPeriodEnd: null,
+        cohortStartDate: null,
       },
+    })
+  })
+
+  it('stamps the fixed cohort start for a fixed_date drip plan', async () => {
+    const cohortStart = new Date('2027-01-18T00:00:00.000Z')
+    mockPlanFindUnique.mockResolvedValue({
+      id: PLAN_ID,
+      releaseMode: 'daily_drip',
+      cohortMode: 'fixed_date',
+      cohortStartDate: cohortStart,
+    })
+
+    const result = await fulfillCheckoutSession(paidSession())
+
+    expect(result).toEqual({ fulfilled: true })
+    expect(mockSubscriptionCreate).toHaveBeenCalledWith({
+      data: expect.objectContaining({ cohortStartDate: cohortStart }),
+    })
+  })
+
+  it('stamps London midnight of the purchase day for a purchase_date drip plan', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2027-03-15T14:30:00Z'))
+    mockPlanFindUnique.mockResolvedValue({
+      id: PLAN_ID,
+      releaseMode: 'daily_drip',
+      cohortMode: 'purchase_date',
+      cohortStartDate: null,
+    })
+
+    const result = await fulfillCheckoutSession(paidSession())
+
+    expect(result).toEqual({ fulfilled: true })
+    expect(mockSubscriptionCreate).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        // London midnight on 2027-03-15 (GMT in March before the last Sunday)
+        cohortStartDate: new Date('2027-03-15T00:00:00.000Z'),
+      }),
+    })
+    vi.useRealTimers()
+  })
+
+  it('does not stamp a cohort for a daily_drip plan without a usable cohort mode', async () => {
+    mockPlanFindUnique.mockResolvedValue({
+      id: PLAN_ID,
+      releaseMode: 'daily_drip',
+      cohortMode: null,
+      cohortStartDate: null,
+    })
+
+    const result = await fulfillCheckoutSession(paidSession())
+
+    expect(result).toEqual({ fulfilled: true })
+    expect(mockSubscriptionCreate).toHaveBeenCalledWith({
+      data: expect.objectContaining({ cohortStartDate: null }),
     })
   })
 
@@ -263,5 +328,42 @@ describe('syncUserSubscriptions', () => {
     const result = await syncUserSubscriptions(CLERK_USER_ID, 'cs_test_1')
     expect(result).toEqual({ synced: 0 })
     expect(mockSubscriptionCreate).not.toHaveBeenCalled()
+  })
+})
+
+describe('computeCohortStart', () => {
+  const now = new Date('2027-03-15T14:30:00Z')
+
+  it('returns null for instant-release plans', () => {
+    expect(
+      computeCohortStart({ releaseMode: 'instant', cohortMode: null, cohortStartDate: null }, now),
+    ).toBeNull()
+  })
+
+  it('ignores cohort config on instant-release plans even when set', () => {
+    const date = new Date('2027-01-18T00:00:00.000Z')
+    expect(
+      computeCohortStart({ releaseMode: 'instant', cohortMode: 'fixed_date', cohortStartDate: date }, now),
+    ).toBeNull()
+  })
+
+  it('returns the pinned date for fixed_date drip plans', () => {
+    const date = new Date('2027-01-18T00:00:00.000Z')
+    expect(
+      computeCohortStart({ releaseMode: 'daily_drip', cohortMode: 'fixed_date', cohortStartDate: date }, now),
+    ).toBe(date)
+  })
+
+  it('returns London midnight of the purchase day for purchase_date plans', () => {
+    // 2027-03-15 is GMT in London (BST starts the last Sunday of March).
+    expect(
+      computeCohortStart({ releaseMode: 'daily_drip', cohortMode: 'purchase_date', cohortStartDate: null }, now),
+    ).toEqual(new Date('2027-03-15T00:00:00.000Z'))
+  })
+
+  it('returns null for drip plans without a usable cohort mode', () => {
+    expect(
+      computeCohortStart({ releaseMode: 'daily_drip', cohortMode: null, cohortStartDate: null }, now),
+    ).toBeNull()
   })
 })
