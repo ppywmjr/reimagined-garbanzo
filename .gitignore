@@ -17,5 +17,7 @@ reports/
 
 # e2e runtime state (test container DB URL etc.) written by scripts/e2e/start-server.ts
 .e2e-runtime.json
+# drip e2e fixture state (course ids + cohort dates) written by scripts/e2e/drip-setup.ts
+.e2e-drip-runtime.json
 
 STRIPE_INTEGRATION_TODO.md
