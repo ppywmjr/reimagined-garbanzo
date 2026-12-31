@@ -11,7 +11,8 @@
  *     against either backend:
  *       - plan + course "Flutters Online Training Programme" (£19.99/month,
  *         3 videos with the same titles/URLs/thumbnails as the mock),
- *       - plan "Free Starter Plan" (free),
+ *       - plan + course "Free Starter Plan" (free, no videos — the catalog's
+ *         free-preview fixture, mirroring the mock seed),
  *       - activation code ANY-CODE-WORKS (the mock accepts any code; the real
  *         backend needs it to exist),
  *       - the e2e Clerk test user with the mock's seeded video progress
@@ -100,6 +101,8 @@ const E2E_TEST_EMAIL =
 const FLUTTER_PLAN_ID = '00000001-0000-4000-8000-000000000001'
 const FLUTTER_COURSE_ID = FLUTTER_PLAN_ID
 const FREE_PLAN_ID = '00000001-0000-4000-8000-000000000002'
+// Independent of the free plan id, mirroring the mock's separate course id.
+const FREE_COURSE_ID = '00000001-0000-4000-8000-000000000004'
 const VIDEO_IDS = {
   // "Flutter Basics — Getting Started" — watched (seeded progress below).
   started: '00000002-0000-4000-8000-000000000001',
@@ -281,6 +284,20 @@ async function seedE2E(prisma: PrismaClient, user: { clerkUserId: string; email:
     },
   })
 
+  // Free course — mirrors the mock seed's "Free Starter Plan" course (same
+  // title/description/thumbnail/sortOrder, no videos) so the catalog's
+  // free-preview band and cards render identically in both e2e modes.
+  await prisma.course.create({
+    data: {
+      id: FREE_COURSE_ID,
+      title: 'Free Starter Plan',
+      description: 'A free plan to explore the platform.',
+      thumbnail: 'https://i.ytimg.com/vi/Zb-nruUTCGo/hqdefault.jpg',
+      sortOrder: 1,
+      isPublished: true,
+    },
+  })
+
   // Videos — titles/URLs/thumbnails identical to the mock's seed so the
   // player pages (and VRT baselines) render the same.
   await prisma.video.createMany({
@@ -308,6 +325,9 @@ async function seedE2E(prisma: PrismaClient, user: { clerkUserId: string; email:
 
   await prisma.planCourse.create({
     data: { planId: FLUTTER_PLAN_ID, courseId: FLUTTER_COURSE_ID },
+  })
+  await prisma.planCourse.create({
+    data: { planId: FREE_PLAN_ID, courseId: FREE_COURSE_ID },
   })
 
   await prisma.courseVideo.createMany({

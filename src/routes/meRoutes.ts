@@ -89,6 +89,18 @@ router.get('/me/courses/:id/videos/:videoId', async (req, res) => {
   if (!video) {
     return res.status(404).json({ success: false, error: 'Video not found' })
   }
+  // Drip courses: enrolled access alone is not enough — the video must also
+  // have been released for the user's cohort so far. Without this check the
+  // watch page could fetch unreleased video URLs directly. Runs after the
+  // existence check so unknown videos keep returning 404, not 403.
+  const released = await userVideoService.isVideoReleasedForUser(
+    userId!,
+    parseCourseId.data,
+    parseVideoId.data,
+  )
+  if (!released) {
+    return res.status(403).json({ success: false, error: 'Video not released yet' })
+  }
   res.json({ success: true, data: video })
 })
 
@@ -142,10 +154,10 @@ router.post('/me/courses/:id/videos/:videoId/progress', async (req, res) => {
   }
   const parseBody = progressBodySchema.safeParse(req.body)
   if (!parseBody.success) {
-    // v8 ignore: Zod always populates issues when validation fails, so the
-    // ?? fallback ('Invalid request body') is unreachable in practice.
+    // v8 ignore: Zod always populates issues when validation fails, so
+    // issues[0] is guaranteed on this path — no fallback needed.
     /* v8 ignore next */
-    return res.status(400).json({ success: false, error: parseBody.error.issues[0]?.message ?? 'Invalid request body' })
+    return res.status(400).json({ success: false, error: parseBody.error.issues[0].message })
   }
   const { userId } = getAuthWithBypass(req)
   const hasAccess = await userCoursesService.userHasAccessToCourse(userId!, parseCourseId.data)

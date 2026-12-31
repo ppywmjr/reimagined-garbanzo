@@ -89,6 +89,25 @@ router.get('/courses/:id/videos/:videoId', async (req, res) => {
   res.json({ success: true, data: result.video })
 })
 
+/**
+ * The plan currently on sale for a course (date-window aware — see
+ * courseService.getCurrentPlanForCourse). Drip courses use this so the front
+ * end offers the early-cohort plan while the cohort is running and the
+ * late-cohort plan afterwards, without hardcoding dates client-side.
+ * `data: null` means the course exists but has no active plans.
+ */
+router.get('/courses/:id/plans/current', async (req, res) => {
+  const parse = z.uuid().safeParse(req.params.id)
+  if (!parse.success) {
+    return res.status(400).json({ success: false, error: 'Invalid course ID format' })
+  }
+  const result = await courseService.getCurrentPlanForCourse(parse.data)
+  if (result === undefined) {
+    return res.status(404).json({ success: false, error: 'Course not found' })
+  }
+  res.json({ success: true, data: result })
+})
+
 router.get('/courses/:id', async (req, res) => {
   const parse = z.uuid().safeParse(req.params.id)
   if (!parse.success) {

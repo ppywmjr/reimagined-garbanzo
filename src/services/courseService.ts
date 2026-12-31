@@ -1,5 +1,7 @@
 import { getPrismaClient } from '../lib/prisma.js'
 import { userHasAccessToCourse } from './userCoursesService.js'
+import { getCourseCohortStart, releaseDateForPosition } from './userVideoService.js'
+import { addLondonDays, releasedCountFor } from '../lib/videoRelease.js'
 
 const courseSelect = {
   id: true,
@@ -156,10 +158,83 @@ export async function getCourseById(id: string) {
 }
 
 /**
+ * The plan the front end should offer for checkout right now.
+ *
+ * Drip courses sell two same-priced plans — an early plan (fixed cohort date)
+ * and a late plan (cohort starts at purchase). Which one is "current" depends
+ * on the date window:
+ *
+ * - While a fixed-cohort plan's cohort is still releasing videos (now < cohort
+ *   start + dayCount London-days), that plan is current (newest open cohort
+ *   wins if several are linked).
+ * - Once the cohort has finished, a `purchase_date` plan is current (late
+ *   sign-ups get their own private cohort).
+ * - Otherwise (non-drip courses, or no window-matching plan) falls back to
+ *   the same rule the front end uses: cheapest priced plan, else free, else
+ *   the first non-free plan.
+ *
+ * Returns `undefined` when the course does not exist, `null` when it has no
+ * active plans, otherwise the selected plan summary.
+ */
+export async function getCurrentPlanForCourse(
+  courseId: string,
+): Promise<Record<string, unknown> | null | undefined> {
+  const db = getPrismaClient()
+
+  const course = await db.course.findFirst({
+    where: { id: courseId, isPublished: true },
+    select: { id: true, releaseMode: true, videoReleaseDayCount: true },
+  })
+  if (!course) return undefined
+
+  const links = await db.planCourse.findMany({
+    where: { courseId, plan: { isActive: true } },
+    select: {
+      plan: {
+        select: { ...planSummarySelect, cohortMode: true, cohortStartDate: true },
+      },
+    },
+  })
+  const plans = links.map((link) => link.plan)
+  // NB: an empty plan list falls through to the fallback chain below, which
+  // also yields null — no separate empty check needed.
+
+  if (course.releaseMode === 'daily_drip') {
+    const now = new Date()
+    const dayCount = course.videoReleaseDayCount ?? 0
+    const openCohortPlans = plans
+      .filter((p) => p.cohortMode === 'fixed_date' && p.cohortStartDate !== null)
+      .filter((p) => addLondonDays(p.cohortStartDate as Date, dayCount) > now)
+      .sort(
+        (a, b) => (b.cohortStartDate as Date).getTime() - (a.cohortStartDate as Date).getTime(),
+      )
+    if (openCohortPlans.length > 0) return openCohortPlans[0]
+
+    const latePlan = plans.find((p) => p.cohortMode === 'purchase_date')
+    if (latePlan) return latePlan
+  }
+
+  // Generic fallback (mirrors the front-end pickCoursePlan rule).
+  const priced = plans
+    .filter((p) => !p.isFree && typeof p.pricePence === 'number')
+    .sort((a, b) => (a.pricePence as number) - (b.pricePence as number))
+  if (priced.length > 0) return priced[0]
+  const free = plans.find((p) => p.isFree)
+  if (free) return free
+  return plans.find((p) => !p.isFree) ?? null
+}
+
+/**
  * A video in this course is unlocked for the caller when:
  * - the course is free (everyone), or
  * - the caller has an active subscription covering the course, or
  * - the video is the course's teaser video (free sample for everyone).
+ *
+ * On `daily_drip` courses an enrolled caller additionally only sees videos
+ * released so far for their cohort: one video per London-timezone day from
+ * their cohort start (fixed date for early buyers, purchase day for late
+ * buyers). Unreleased videos stay locked and carry `releasedAt` — the instant
+ * they become watchable — so the front end can render "Unlocks {date}".
  *
  * Locked videos are returned with `url: null` — the listing carries only the
  * preview metadata (title/thumbnail). The raw video URL must never leave the
@@ -171,7 +246,7 @@ export async function getCourseVideos(courseId: string, clerkUserId: string | nu
 
   const course = await db.course.findFirst({
     where: { id: courseId, isPublished: true },
-    select: { id: true, isFree: true, teaserVideoId: true },
+    select: { id: true, isFree: true, teaserVideoId: true, releaseMode: true, videoReleaseDayCount: true },
   })
   if (!course) return null
 
@@ -193,16 +268,38 @@ export async function getCourseVideos(courseId: string, clerkUserId: string | nu
     clerkUserId ? userHasAccessToCourse(clerkUserId, courseId) : Promise.resolve(false),
   ])
 
-  const isUnlocked = (videoId: string) =>
-    course.isFree || hasCourseAccess || videoId === course.teaserVideoId
+  const isDrip = course.releaseMode === 'daily_drip'
+
+  // Drip scheduling: for enrolled users, resolve their most generous cohort
+  // and how many videos it has released so far.
+  let cohortStart: Date | null = null
+  let releasedCount = Number.POSITIVE_INFINITY
+  if (isDrip && hasCourseAccess && clerkUserId) {
+    const cohort = await getCourseCohortStart(clerkUserId, courseId)
+    cohortStart = cohort ?? null
+    const totalSlots = course.videoReleaseDayCount ?? total
+    releasedCount = releasedCountFor(cohortStart, totalSlots, new Date())
+  }
 
   return {
-    videos: courseVideos.map(({ video }) => {
-      const locked = !isUnlocked(video.id)
+    videos: courseVideos.map(({ position, video }) => {
+      // Positions are 1-based and contiguous (seeding convention): the
+      // position IS the release slot, so cohort day N releases position N+1.
+      // Free-course videos and the course teaser stay unlocked regardless of
+      // drip scheduling — the drip only narrows the paid lesson catalogue.
+      const freeOrTeaser = course.isFree || video.id === course.teaserVideoId
+      // Drip only narrows enrolled users' unreleased lessons: free/teaser
+      // videos are never locked (ternary below), and non-enrolled users are
+      // locked regardless (!hasCourseAccess), so neither needs to be in the
+      // drip condition itself.
+      const dripLocked = isDrip && position > releasedCount
+      const locked = freeOrTeaser ? false : !hasCourseAccess || dripLocked
+      const releasedAt = isDrip ? releaseDateForPosition(cohortStart, position) : null
       return {
         ...mapVideoResult(video),
         url: locked ? null : video.url,
         isLocked: locked,
+        releasedAt,
       }
     }),
     total,

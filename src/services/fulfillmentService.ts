@@ -2,6 +2,45 @@ import type Stripe from 'stripe'
 import { getPrismaClient } from '../lib/prisma.js'
 import { activeSubscriptionFilter } from '../lib/subscriptionFilter.js'
 import { getStripeClient } from '../lib/stripe.js'
+import { londonDateParts, londonMidnightUtc } from '../lib/videoRelease.js'
+
+/**
+ * The plan fields needed to decide a subscription's drip cohort. Structurally
+ * typed so the pure helper is trivially testable without Prisma types.
+ */
+export interface PlanCohortConfig {
+  releaseMode: string
+  cohortMode: string | null
+  cohortStartDate: Date | null
+}
+
+/**
+ * Computes the cohort start date to stamp on a new subscription.
+ *
+ * - Instant-release plans (the default) get no cohort → all videos visible.
+ * - `fixed_date` drip plans (early buyers) get the plan's pinned cohort start
+ *   (e.g. 2027-01-18 London midnight) — bought before, during, or after the
+ *   cohort, the stamp is the same fixed date, so mid-course buyers see the
+ *   catch-up bundle and early buyers see nothing until day one.
+ * - `purchase_date` drip plans (late buyers) get London midnight of the
+ *   purchase day → their own private cohort, one video per day from day zero.
+ *
+ * Pure function; the caller decides `now`.
+ */
+export function computeCohortStart(plan: PlanCohortConfig, now: Date): Date | null {
+  if (plan.releaseMode !== 'daily_drip') {
+    return null
+  }
+  if (plan.cohortMode === 'fixed_date') {
+    return plan.cohortStartDate
+  }
+  if (plan.cohortMode === 'purchase_date') {
+    const p = londonDateParts(now)
+    return londonMidnightUtc(p.year, p.month, p.day)
+  }
+  // daily_drip without a usable cohort mode: treat as instant (no stamp).
+  return null
+}
 
 export interface FulfillmentResult {
   fulfilled: boolean
@@ -63,7 +102,10 @@ export async function fulfillCheckoutSession(
 
   const db = getPrismaClient()
 
-  const plan = await db.plan.findUnique({ where: { id: planId }, select: { id: true } })
+  const plan = await db.plan.findUnique({
+    where: { id: planId },
+    select: { id: true, releaseMode: true, cohortMode: true, cohortStartDate: true },
+  })
   if (!plan) {
     return { fulfilled: false, reason: 'plan_not_found' }
   }
@@ -88,6 +130,7 @@ export async function fulfillCheckoutSession(
       status: 'active',
       currentPeriodStart: null,
       currentPeriodEnd: null,
+      cohortStartDate: computeCohortStart(plan, new Date()),
     },
   })
 
@@ -140,9 +183,8 @@ export async function syncUserSubscriptions(
 
   let synced = 0
   for (const session of sessions.data) {
-    if (session.payment_status !== 'paid') {
-      continue
-    }
+    // No payment_status pre-filter here: fulfillCheckoutSession re-checks it
+    // and rejects unpaid sessions, so the outcome is identical either way.
     const result = await fulfillCheckoutSession(session)
     if (result.fulfilled && !result.reason) {
       synced += 1

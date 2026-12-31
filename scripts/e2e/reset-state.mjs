@@ -60,6 +60,32 @@ try {
       [userId, video.id, video.watched, video.progressSecs],
     )
   }
+
+  // Remove the drip-release e2e fixtures (created per-test by
+  // scripts/e2e/drip-setup.ts with fixed ids) so a crashed drip test can't
+  // leak its course into later journeys' catalogues. Fixed ids mirror
+  // drip-setup.ts.
+  const DRIP_COURSE_ID = '00000003-0000-4000-8000-000000000001'
+  const DRIP_PLAN_IDS = [
+    '00000003-0000-4000-8000-000000000002',
+    '00000003-0000-4000-8000-000000000003',
+  ]
+  const DRIP_VIDEO_IDS = [
+    '00000003-0000-4000-8000-000000000011',
+    '00000003-0000-4000-8000-000000000012',
+    '00000003-0000-4000-8000-000000000013',
+    '00000003-0000-4000-8000-000000000014',
+  ]
+  await pool.query('DELETE FROM release_emails WHERE course_id = $1', [DRIP_COURSE_ID])
+  await pool.query('DELETE FROM subscriptions WHERE plan_id = ANY($1::uuid[])', [DRIP_PLAN_IDS])
+  await pool.query('DELETE FROM course_videos WHERE course_id = $1', [DRIP_COURSE_ID])
+  await pool.query(
+    'DELETE FROM plan_courses WHERE course_id = $1 OR plan_id = ANY($2::uuid[])',
+    [DRIP_COURSE_ID, DRIP_PLAN_IDS],
+  )
+  await pool.query('DELETE FROM courses WHERE id = $1', [DRIP_COURSE_ID])
+  await pool.query('DELETE FROM videos WHERE id = ANY($1::uuid[])', [DRIP_VIDEO_IDS])
+  await pool.query('DELETE FROM plans WHERE id = ANY($1::uuid[])', [DRIP_PLAN_IDS])
 } finally {
   await pool.end()
 }

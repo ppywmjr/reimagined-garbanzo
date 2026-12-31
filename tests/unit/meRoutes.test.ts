@@ -20,6 +20,7 @@ vi.mock('../../src/services/userCoursesService.js', () => ({
 
 vi.mock('../../src/services/userVideoService.js', () => ({
     upsertVideoProgress: vi.fn(),
+    isVideoReleasedForUser: vi.fn(),
 }))
 
 vi.mock('../../src/services/userService.js', () => ({
@@ -254,6 +255,10 @@ describe('GET /me/courses/:id/videos', () => {
 })
 
 describe('GET /me/courses/:id/videos/:videoId', () => {
+    beforeEach(() => {
+        vi.clearAllMocks()
+    })
+
     it('returns 400 for invalid course ID', async () => {
         vi.mocked(getAuth).mockReturnValue({ userId: 'user-123', isAuthenticated: true } as any)
 
@@ -285,6 +290,7 @@ describe('GET /me/courses/:id/videos/:videoId', () => {
     it('returns 404 when video is not found', async () => {
         vi.mocked(getAuth).mockReturnValue({ userId: 'user-123', isAuthenticated: true } as any)
         vi.mocked(userCoursesService.userHasAccessToCourse).mockResolvedValue(true)
+        vi.mocked(userVideoService.isVideoReleasedForUser).mockResolvedValue(true)
         vi.mocked(courseService.getCourseVideoById).mockResolvedValue(null)
 
         const res = await request(app).get(`/me/courses/${COURSE_ID}/videos/${VIDEO_ID}`)
@@ -293,10 +299,28 @@ describe('GET /me/courses/:id/videos/:videoId', () => {
         expect(res.body).toEqual({ success: false, error: 'Video not found' })
     })
 
+    it('returns 403 when the video has not been released for the user\'s cohort', async () => {
+        vi.mocked(getAuth).mockReturnValue({ userId: 'user-123', isAuthenticated: true } as any)
+        vi.mocked(userCoursesService.userHasAccessToCourse).mockResolvedValue(true)
+        vi.mocked(courseService.getCourseVideoById).mockResolvedValue({ id: VIDEO_ID, title: 'Test Video' })
+        vi.mocked(userVideoService.isVideoReleasedForUser).mockResolvedValue(false)
+
+        const res = await request(app).get(`/me/courses/${COURSE_ID}/videos/${VIDEO_ID}`)
+
+        expect(res.status).toBe(403)
+        expect(res.body).toEqual({ success: false, error: 'Video not released yet' })
+        expect(userVideoService.isVideoReleasedForUser).toHaveBeenCalledWith(
+            'user-123',
+            COURSE_ID,
+            VIDEO_ID,
+        )
+    })
+
     it('returns the video when found', async () => {
         const video = { id: VIDEO_ID, title: 'Test Video' }
         vi.mocked(getAuth).mockReturnValue({ userId: 'user-123', isAuthenticated: true } as any)
         vi.mocked(userCoursesService.userHasAccessToCourse).mockResolvedValue(true)
+        vi.mocked(userVideoService.isVideoReleasedForUser).mockResolvedValue(true)
         vi.mocked(courseService.getCourseVideoById).mockResolvedValue(video)
 
         const res = await request(app).get(`/me/courses/${COURSE_ID}/videos/${VIDEO_ID}`)
