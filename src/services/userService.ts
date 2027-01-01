@@ -38,9 +38,21 @@ export async function getUserById(id: string) {
 }
 
 /**
+ * The caller's own profile for GET /me — carries the superAdmin flag the
+ * front end's admin area uses to decide whether to render admin UI. Null
+ * when the Clerk user has no local row yet.
+ */
+export async function getProfileByClerkUserId(clerkUserId: string) {
+  return getPrismaClient().user.findUnique({
+    where: { clerkUserId },
+    select: { id: true, email: true, displayName: true, superAdmin: true },
+  })
+}
+
+/**
  * Whether the Clerk user exists in the local users table and carries the
  * superAdmin flag. Used by the requireAdmin middleware to gate content
- * management routes (POST/PATCH /courses).
+ * management routes (the /admin namespace and POST/PATCH /courses).
  */
 export async function isSuperAdmin(clerkUserId: string): Promise<boolean> {
   const user = await getPrismaClient().user.findUnique({

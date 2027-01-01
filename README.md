@@ -35,6 +35,33 @@ npx prisma db seed
 pnpm run dev
 ```
 
+### Fresh database with staging-like data
+
+`docker compose up -d` keeps whatever is in the `pgdata` volume — if it is out
+of date with the migrations, use the fresh-database commands instead:
+
+```bash
+# One shot: start the container, wipe + re-apply all migrations, then seed
+# a dataset modelled on staging (real courses/videos, plans, activation
+# codes, subscribed demo users, and ppywmjr@gmail.com as super admin).
+pnpm run db:fresh
+
+# …or the same plus the dev server:
+pnpm run dev:fresh
+```
+
+Individual steps, if you prefer:
+
+```bash
+pnpm run db:up              # docker compose up -d --wait (healthcheck-gated)
+prisma migrate reset --force  # wipe + re-apply all migrations
+pnpm run db:seed-staging    # staging-like seed (scripts/seed-staging.ts)
+```
+
+`db:seed-staging` is destructive and refuses to run against a non-localhost
+`DATABASE_URL` unless you pass `--allow-remote`. See the script header for the
+exact dataset and its deliberate differences from staging.
+
 ## Documentation
 
 Detailed documentation is available in the `/docs` directory:

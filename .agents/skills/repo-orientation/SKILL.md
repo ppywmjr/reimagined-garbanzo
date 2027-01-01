@@ -34,6 +34,10 @@ This repo is the Express backend for the video subscription service ("garbanzo")
 - `pnpm ai:mutate` → `stryker run 2>&1 | tail -100`
 - `pnpm ai:mutate:survived` → `pnpm run mutate 2>&1 | grep -A 5 "\[Survived\]"`
 - `pnpm db-seed` → `DOTENV_CONFIG_PATH=.env.dev prisma db seed`
+- `pnpm db:up` → `docker compose up -d --wait`
+- `pnpm db:seed-staging` → `tsx scripts/seed-staging.ts`
+- `pnpm db:fresh` → `docker compose up -d --wait && prisma migrate reset --force && npm run db:seed-staging`
+- `pnpm dev:fresh` → `npm run db:fresh && npm run dev`
 - `pnpm e2e:server` → `DOTENV_CONFIG_PATH=.env.dev tsx scripts/e2e/start-server.ts`
 <!-- AUTO:COMMANDS:END -->
 
@@ -56,8 +60,8 @@ Prefer the `ai:*` scripts when running from an agent: they truncate output to ke
 <!-- AUTO:SRC:BEGIN -->
 - `src/lib/` — auth-helper.ts, prisma.ts, resend.ts, stripe.ts, subscriptionFilter.ts, validate.ts, videoRelease.ts
 - `src/middleware/` — internalApiKey.ts, logger.ts, requireAdmin.ts
-- `src/routes/` — checkoutRoutes.ts, courseRoutes.ts, internalRoutes.ts, meRoutes.ts, planRoutes.ts, userRoutes.ts, webhookRoutes.ts
-- `src/services/` — activationCodeService.ts, checkoutService.ts, courseService.ts, emailService.ts, fulfillmentService.ts, planService.ts, releaseEmailService.ts, userCoursesService.ts, userService.ts, userSubscriptionService.ts, userVideoService.ts
+- `src/routes/` — adminRoutes.ts, checkoutRoutes.ts, courseRoutes.ts, internalRoutes.ts, meRoutes.ts, planRoutes.ts, userRoutes.ts, webhookRoutes.ts
+- `src/services/` — activationCodeService.ts, checkoutService.ts, courseService.ts, emailService.ts, fulfillmentService.ts, planService.ts, releaseEmailService.ts, userCoursesService.ts, userService.ts, userSubscriptionService.ts, userVideoService.ts, videoService.ts
 - `src/app.ts`
 - `src/index.ts`
 <!-- AUTO:SRC:END -->

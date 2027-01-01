@@ -110,7 +110,16 @@ const VIDEO_IDS = {
   layouts: '00000002-0000-4000-8000-000000000002',
   // "Flutter Basics — State Management" — untouched.
   stateManagement: '00000002-0000-4000-8000-000000000003',
+  // "Flutter Basics — Deployment & Shipping" — library-only (on NO course):
+  // the admin e2e journeys' "add existing video" target and detached-filter
+  // fixture. Invisible to public journeys (videos surface via courses only).
+  deployment: '00000002-0000-4000-8000-000000000004',
 } as const
+
+// Unpublished course for the admin course list's Draft-badge assertion.
+// Invisible to the public catalog (GET /courses filters isPublished).
+const DRAFT_COURSE_ID = '00000001-0000-4000-8000-000000000005'
+const DRAFT_COURSE_NAME = 'E2E Admin Draft Course'
 
 /** The activation code the e2e journeys use (the mock accepts any code). */
 const ACTIVATION_CODE = 'ANY-CODE-WORKS'
@@ -169,6 +178,17 @@ async function main() {
           { id: VIDEO_IDS.started, watched: true, progressSecs: 0 },
           { id: VIDEO_IDS.layouts, watched: false, progressSecs: 81 },
         ],
+        // Admin-e2e baseline (restored by reset-state.mjs): every seeded video
+        // id, the course-video membership/order, the library-only video and
+        // the draft course.
+        seededVideoIds: Object.values(VIDEO_IDS),
+        courseVideoBaseline: [
+          { courseId: FLUTTER_COURSE_ID, videoId: VIDEO_IDS.started, position: 1 },
+          { courseId: FLUTTER_COURSE_ID, videoId: VIDEO_IDS.layouts, position: 2 },
+          { courseId: FLUTTER_COURSE_ID, videoId: VIDEO_IDS.stateManagement, position: 3 },
+        ],
+        libraryVideoId: VIDEO_IDS.deployment,
+        draftCourseId: DRAFT_COURSE_ID,
       },
       null,
       2,
@@ -242,9 +262,11 @@ async function seedE2E(prisma: PrismaClient, user: { clerkUserId: string; email:
   await prisma.plan.deleteMany()
   await prisma.user.deleteMany()
 
-  // The e2e Clerk test user (progress rows below hang off it).
+  // The e2e Clerk test user (progress rows below hang off it). Super admin
+  // so the /admin e2e journeys can pass the layout gate — the flag only
+  // affects the admin layout; public pages ignore it.
   await prisma.user.create({
-    data: { clerkUserId: user.clerkUserId, email: user.email },
+    data: { clerkUserId: user.clerkUserId, email: user.email, superAdmin: true },
   })
 
   // Plans (order matters for the home page catalog — Flutter first).
@@ -320,7 +342,26 @@ async function seedE2E(prisma: PrismaClient, user: { clerkUserId: string; email:
         url: 'https://www.youtube.com/watch?v=BMkwmQmUa_g',
         thumbnail: 'https://i.ytimg.com/vi/BMkwmQmUa_g/hqdefault.jpg',
       },
+      {
+        // Library-only: attached to no course (admin e2e fixture).
+        id: VIDEO_IDS.deployment,
+        title: 'Flutter Basics — Deployment & Shipping',
+        url: 'https://www.youtube.com/watch?v=9msIs0eu3KM',
+        thumbnail: 'https://i.ytimg.com/vi/9msIs0eu3KM/hqdefault.jpg',
+      },
     ],
+  })
+
+  // Draft course — admin course-list Draft-badge fixture (no videos, no
+  // plan; the public catalog never shows it).
+  await prisma.course.create({
+    data: {
+      id: DRAFT_COURSE_ID,
+      title: DRAFT_COURSE_NAME,
+      description: 'Admin e2e fixture — never published.',
+      sortOrder: 9,
+      isPublished: false,
+    },
   })
 
   await prisma.planCourse.create({

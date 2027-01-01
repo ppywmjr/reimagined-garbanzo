@@ -6,7 +6,7 @@ vi.mock('../../src/lib/prisma.js', () => ({
 }));
 
 import { getPrismaClient } from '../../src/lib/prisma.js';
-import { createUser, getAllUsers, getUserById, isSuperAdmin } from '../../src/services/userService.js';
+import { createUser, getAllUsers, getUserById, isSuperAdmin, getProfileByClerkUserId } from '../../src/services/userService.js';
 
 const mockCreate = vi.fn();
 const mockFindUniqueOrThrow = vi.fn();
@@ -164,6 +164,32 @@ describe('userService', () => {
       mockFindUnique.mockResolvedValue(null);
 
       expect(await isSuperAdmin('missing-user')).toBe(false);
+    });
+  });
+
+  describe('getProfileByClerkUserId', () => {
+    it('returns the profile fields including superAdmin', async () => {
+      const profile = {
+        id: 'uuid-1',
+        email: 'admin@test.com',
+        displayName: 'Admin',
+        superAdmin: true,
+      };
+      mockFindUnique.mockResolvedValue(profile);
+
+      const result = await getProfileByClerkUserId('clerk_123');
+
+      expect(mockFindUnique).toHaveBeenCalledWith({
+        where: { clerkUserId: 'clerk_123' },
+        select: { id: true, email: true, displayName: true, superAdmin: true },
+      });
+      expect(result).toEqual(profile);
+    });
+
+    it('returns null when the Clerk user has no local row', async () => {
+      mockFindUnique.mockResolvedValue(null);
+
+      expect(await getProfileByClerkUserId('missing-user')).toBeNull();
     });
   });
 });

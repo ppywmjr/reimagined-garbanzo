@@ -23,6 +23,8 @@ import {
     createCourse,
     patchCourse,
     getCurrentPlanForCourse,
+    getAdminCourses,
+    getAdminCourseById,
 } from '../../src/services/courseService.js'
 
 const mockCourseFindMany = vi.fn()
@@ -850,5 +852,66 @@ describe('getCourseVideos (drip exclusions & fallbacks)', () => {
         const { videos } = await getCourseVideos('course_1', 'clerk_123', 10, 0)
 
         expect(videos.map((v) => v.isLocked)).toEqual([false, false, true])
+    })
+})
+
+describe('admin course reads', () => {
+    const adminCourseFixture = {
+        id: 'course_1',
+        title: 'Admin Course',
+        description: null,
+        thumbnail: null,
+        sortOrder: 1,
+        isFree: false,
+        isPublished: false,
+        teaserVideo: null,
+        planCourses: [{ plan: { id: 'plan_1', name: 'P', pricePence: 100, billingInterval: null, isFree: false, isActive: true } }],
+        _count: { courseVideos: 3 },
+    }
+
+    describe('getAdminCourses', () => {
+        it('maps isPublished and videoCount and strips the _count join', async () => {
+            mockCourseFindMany.mockResolvedValue([adminCourseFixture])
+            mockCourseCount.mockResolvedValue(1)
+
+            const result = await getAdminCourses(20, 0)
+
+            expect(mockCourseFindMany).toHaveBeenCalledWith(
+                expect.objectContaining({ take: 20, skip: 0, orderBy: { sortOrder: 'asc' } }),
+            )
+            expect(result.total).toBe(1)
+            expect(result.courses[0]).toMatchObject({
+                id: 'course_1',
+                title: 'Admin Course',
+                isPublished: false,
+                videoCount: 3,
+                plans: [{ id: 'plan_1' }],
+            })
+            expect(result.courses[0]).not.toHaveProperty('_count')
+        })
+    })
+
+    describe('getAdminCourseById', () => {
+        it('returns null for an unknown course', async () => {
+            mockCourseFindFirst.mockResolvedValue(null)
+
+            expect(await getAdminCourseById('nope')).toBeNull()
+        })
+
+        it('maps a draft course with its video count', async () => {
+            mockCourseFindFirst.mockResolvedValue(adminCourseFixture)
+
+            const result = await getAdminCourseById('course_1')
+
+            expect(mockCourseFindFirst).toHaveBeenCalledWith(
+                expect.objectContaining({ where: { id: 'course_1' } }),
+            )
+            expect(result).toMatchObject({
+                id: 'course_1',
+                isPublished: false,
+                videoCount: 3,
+            })
+            expect(result).not.toHaveProperty('_count')
+        })
     })
 })
