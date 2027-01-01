@@ -3,6 +3,7 @@ import cors from 'cors'
 import userRoutes from './routes/userRoutes.js'
 import planRoutes from './routes/planRoutes.js'
 import courseRoutes from './routes/courseRoutes.js'
+import adminRoutes from './routes/adminRoutes.js'
 import meRoutes from './routes/meRoutes.js'
 import checkoutRoutes from './routes/checkoutRoutes.js'
 import internalRoutes from './routes/internalRoutes.js'
@@ -10,6 +11,7 @@ import { stripeWebhookHandler } from './routes/webhookRoutes.js'
 import { clerkMiddleware } from '@clerk/express'
 import { internalApiKey } from './middleware/internalApiKey.js'
 import { logger } from './middleware/logger.js'
+import { requireAdmin } from './middleware/requireAdmin.js'
 
 const app = express()
 
@@ -49,5 +51,8 @@ app.use(checkoutRoutes)
 app.use(userRoutes)
 app.use(courseRoutes)
 app.use(meRoutes)
+// Admin content management — the whole namespace sits behind requireAdmin
+// (applied again inside adminRoutes.ts is unnecessary; the gate is here).
+app.use('/admin', requireAdmin, adminRoutes)
 
 export default app

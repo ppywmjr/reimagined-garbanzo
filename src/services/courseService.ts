@@ -157,6 +157,54 @@ export async function getCourseById(id: string) {
   return course ? mapCourseWithPlans(course) : null
 }
 
+/** Admin-facing course select: everything the public select carries, plus
+ *  the publication flag (the admin area manages drafts) and the video count
+ *  for the catalogue table. */
+const adminCourseSelect = {
+  ...courseWithPlansSelect,
+  isPublished: true,
+  _count: { select: { courseVideos: true } },
+} as const
+
+/**
+ * All courses for the admin area — published *and* unpublished. Never used
+ * by public routes; `getAllCourses` keeps its `isPublished` filter.
+ */
+export async function getAdminCourses(limit: number, offset: number) {
+  const [courses, total] = await Promise.all([
+    getPrismaClient().course.findMany({
+      select: adminCourseSelect,
+      take: limit,
+      skip: offset,
+      orderBy: { sortOrder: 'asc' },
+    }),
+    getPrismaClient().course.count(),
+  ])
+  return {
+    courses: courses.map(({ _count, ...course }) => ({
+      ...mapCourseWithPlans(course),
+      isPublished: course.isPublished,
+      videoCount: _count.courseVideos,
+    })),
+    total,
+  }
+}
+
+/** Single course for the admin area, published or not. Null when unknown. */
+export async function getAdminCourseById(id: string) {
+  const course = await getPrismaClient().course.findFirst({
+    where: { id },
+    select: adminCourseSelect,
+  })
+  if (!course) return null
+  const { _count, ...courseFields } = course
+  return {
+    ...mapCourseWithPlans(courseFields),
+    isPublished: courseFields.isPublished,
+    videoCount: _count.courseVideos,
+  }
+}
+
 /**
  * The plan the front end should offer for checkout right now.
  *

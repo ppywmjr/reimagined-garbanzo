@@ -26,6 +26,10 @@
     "ai:mutate": "stryker run 2>&1 | tail -100",
     "ai:mutate:survived": "pnpm run mutate 2>&1 | grep -A 5 \"\\[Survived\\]\"",
     "db-seed": "DOTENV_CONFIG_PATH=.env.dev prisma db seed",
+    "db:up": "docker compose up -d --wait",
+    "db:seed-staging": "tsx scripts/seed-staging.ts",
+    "db:fresh": "docker compose up -d --wait && prisma migrate reset --force && npm run db:seed-staging",
+    "dev:fresh": "npm run db:fresh && npm run dev",
     "e2e:server": "DOTENV_CONFIG_PATH=.env.dev tsx scripts/e2e/start-server.ts"
   },
   "prisma": {

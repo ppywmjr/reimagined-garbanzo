@@ -6,6 +6,7 @@ import * as userCoursesService from '../services/userCoursesService.js'
 import * as userVideoService from '../services/userVideoService.js'
 import * as userSubscriptionService from '../services/userSubscriptionService.js'
 import * as fulfillmentService from '../services/fulfillmentService.js'
+import * as userService from '../services/userService.js'
 import { paginationSchema } from '../lib/validate.js'
 
 const CreateSubscriptionBody = z.object({
@@ -33,6 +34,21 @@ router.use('/me', (req, res, next) => {
     return res.status(401).json({ success: false, error: 'Unauthorized' })
   }
   next()
+})
+
+/**
+ * The caller's own profile. Carries the `superAdmin` flag the front end's
+ * admin area uses to decide whether to render admin UI (UX gating only — the
+ * backend /admin routes enforce the flag independently via requireAdmin).
+ * 404 when the Clerk user has no local row yet.
+ */
+router.get('/me', async (req, res) => {
+  const { userId } = getAuthWithBypass(req)
+  const profile = await userService.getProfileByClerkUserId(userId!)
+  if (!profile) {
+    return res.status(404).json({ success: false, error: 'User not found' })
+  }
+  res.json({ success: true, data: profile })
 })
 
 router.get('/me/courses', async (req, res) => {
