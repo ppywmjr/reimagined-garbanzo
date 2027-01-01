@@ -79,7 +79,7 @@ function sendVideoResult(res: Response, result: videoService.VideoResult) {
     case 'course_not_found':
       return res.status(404).json({ success: false, error: 'Course not found' })
     case 'duplicate':
-      return res.status(409).json({ success: false, error: 'Video is already attached' })
+      return res.status(409).json({ success: false, error: 'Video is already on this course' })
     case 'invalid_order':
       return res.status(400).json({ success: false, error: 'videoIds must be an exact reordering of the course videos' })
   }
@@ -153,9 +153,7 @@ router.post('/courses/:id/videos', async (req, res) => {
   if (result.status === 'ok') {
     return res.status(201).json({ success: true, data: result.video })
   }
-  if (result.status === 'duplicate') {
-    return res.status(409).json({ success: false, error: 'Video is already on this course' })
-  }
+  // duplicate/not_found/course_not_found all map via the shared mapper.
   return sendVideoResult(res, result)
 })
 
@@ -171,9 +169,7 @@ router.delete('/courses/:id/videos/:videoId', async (req, res) => {
   if (result.status === 'ok') {
     return res.status(204).end()
   }
-  if (result.status === 'not_in_course') {
-    return res.status(404).json({ success: false, error: 'Video is not on this course' })
-  }
+  // not_in_course/course_not_found/not_found map via the shared mapper.
   return sendVideoResult(res, result)
 })
 
@@ -204,9 +200,8 @@ router.put('/courses/:id/teaser', async (req, res) => {
     return res.status(400).json({ success: false, error: 'videoId must be a UUID or null' })
   }
   const result = await videoService.setCourseTeaser(parseId.data, parseBody.data.videoId)
-  if (result.status === 'ok') {
-    return res.json({ success: true, data: result.video })
-  }
+  // 'ok' falls through to the shared mapper (identical 200 body); the two
+  // teaser-specific failures keep their own messages below.
   if (result.status === 'not_in_course') {
     return res.status(400).json({ success: false, error: 'Teaser video must belong to this course' })
   }

@@ -25,6 +25,7 @@ vi.mock('../../src/services/userVideoService.js', () => ({
 
 vi.mock('../../src/services/userService.js', () => ({
     getUserProfile: vi.fn(),
+    getProfileByClerkUserId: vi.fn(),
 }))
 
 vi.mock('../../src/services/planService.js', () => ({
@@ -481,6 +482,48 @@ describe('POST /me/subscriptions', () => {
 
         expect(res.status).toBe(400)
         expect(res.body.success).toBe(false)
+    })
+})
+
+describe('GET /me', () => {
+    beforeEach(() => {
+        vi.clearAllMocks()
+    })
+
+    it('returns 401 when the request is not authenticated', async () => {
+        vi.mocked(getAuth).mockReturnValue({ userId: null, isAuthenticated: false } as any)
+
+        const res = await request(app).get('/me')
+        expect(res.status).toBe(401)
+    })
+
+    it('returns the profile with the superAdmin flag', async () => {
+        vi.mocked(getAuth).mockReturnValue({ userId: 'user-123', isAuthenticated: true } as any)
+        const userService = await import('../../src/services/userService.js')
+        vi.mocked(userService.getProfileByClerkUserId).mockResolvedValue({
+            id: 'local-1',
+            email: 'admin@test.com',
+            displayName: null,
+            superAdmin: true,
+        } as any)
+
+        const res = await request(app).get('/me')
+
+        expect(res.status).toBe(200)
+        expect(userService.getProfileByClerkUserId).toHaveBeenCalledWith('user-123')
+        expect(res.body.success).toBe(true)
+        expect(res.body.data).toMatchObject({ email: 'admin@test.com', superAdmin: true })
+    })
+
+    it('returns 404 when the Clerk user has no local row', async () => {
+        vi.mocked(getAuth).mockReturnValue({ userId: 'user-unknown', isAuthenticated: true } as any)
+        const userService = await import('../../src/services/userService.js')
+        vi.mocked(userService.getProfileByClerkUserId).mockResolvedValue(null)
+
+        const res = await request(app).get('/me')
+
+        expect(res.status).toBe(404)
+        expect(res.body).toEqual({ success: false, error: 'User not found' })
     })
 })
 

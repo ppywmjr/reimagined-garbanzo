@@ -252,10 +252,13 @@ export async function reorderCourseVideos(courseId: string, videoIds: string[]):
   })
   const currentIds = current.map((cv) => cv.videoId)
 
+  // Permutation check: equal length + every current id present implies the
+  // proposed set has exactly the current members (no duplicates possible —
+  // duplicates would shrink the set below the equal length). A separate
+  // `set.size === length` check is redundant and only adds equivalent mutants.
   const proposed = new Set(videoIds)
   const isPermutation =
     videoIds.length === currentIds.length &&
-    proposed.size === currentIds.length &&
     currentIds.every((id) => proposed.has(id))
   if (!isPermutation) return { status: 'invalid_order' }
 
