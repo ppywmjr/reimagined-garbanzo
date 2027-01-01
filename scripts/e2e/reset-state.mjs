@@ -86,6 +86,35 @@ try {
   await pool.query('DELETE FROM courses WHERE id = $1', [DRIP_COURSE_ID])
   await pool.query('DELETE FROM videos WHERE id = ANY($1::uuid[])', [DRIP_VIDEO_IDS])
   await pool.query('DELETE FROM plans WHERE id = ANY($1::uuid[])', [DRIP_PLAN_IDS])
+
+  // Restore the admin-e2e baseline (course membership/order, library and
+  // teasers). The admin journeys reorder, attach, detach and create videos,
+  // so without this restore later journeys would see a mutated course (and a
+  // stale teaser would change the public course-detail banner). Fields come
+  // from .e2e-runtime.json (written by start-server.ts); a runtime file
+  // without them (pre-admin seed) skips the restore with a warning.
+  if (runtime.courseVideoBaseline && runtime.seededVideoIds) {
+    // All memberships first (FK-safe before deleting videos), then any video
+    // the admin journeys created ("add new video") — seeded videos are kept
+    // (only they carry progress rows), then the seeded order is re-inserted.
+    await pool.query('DELETE FROM course_videos')
+    await pool.query('DELETE FROM videos WHERE id <> ALL($1::uuid[])', [
+      runtime.seededVideoIds,
+    ])
+    for (const cv of runtime.courseVideoBaseline) {
+      await pool.query(
+        'INSERT INTO course_videos (course_id, video_id, position) VALUES ($1, $2, $3)',
+        [cv.courseId, cv.videoId, cv.position],
+      )
+    }
+    // The seed sets no teaser — clear any the admin journeys set.
+    await pool.query('UPDATE courses SET teaser_video_id = NULL')
+  } else {
+    console.warn(
+      '[e2e] runtime file has no admin baseline (courseVideoBaseline/seededVideoIds) — ' +
+        'skipping the admin state restore; restart `pnpm e2e:server` to re-seed.',
+    )
+  }
 } finally {
   await pool.end()
 }
