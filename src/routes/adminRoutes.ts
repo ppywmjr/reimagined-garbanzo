@@ -3,6 +3,7 @@ import { z } from 'zod'
 import * as courseService from '../services/courseService.js'
 import * as videoService from '../services/videoService.js'
 import { paginationSchema } from '../lib/validate.js'
+import { patchCourseHandler } from './courseRoutes.js'
 
 /**
  * Admin content-management API — courses and their videos, plus the video
@@ -109,6 +110,14 @@ router.get('/courses/:id', async (req, res) => {
   if (!course) return res.status(404).json({ success: false, error: 'Course not found' })
   res.json({ success: true, data: course })
 })
+
+/**
+ * Update a course's editable fields (details editing). This is the /admin
+ * alias of the handler exported from courseRoutes.ts (mounted there too at
+ * PATCH /courses/:id) — one implementation, one Zod schema. The namespace
+ * gate in app.ts provides the requireAdmin check for this mount.
+ */
+router.patch('/courses/:id', patchCourseHandler)
 
 // ---------------------------------------------------------------------------
 // Course videos

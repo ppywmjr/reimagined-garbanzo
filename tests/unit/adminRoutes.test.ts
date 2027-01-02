@@ -9,6 +9,8 @@ import { request } from '../helpers/api.js'
 vi.mock('../../src/services/courseService.js', () => ({
     getAdminCourses: vi.fn(),
     getAdminCourseById: vi.fn(),
+    patchCourse: vi.fn(),
+    isVideoInCourse: vi.fn(),
 }))
 
 vi.mock('../../src/services/videoService.js', () => ({
@@ -128,6 +130,67 @@ describe('GET /admin/courses/:id', () => {
             data: { id: COURSE_ID, title: 'Draft Course', isPublished: false, videoCount: 0 },
         })
         expect(courseService.getAdminCourseById).toHaveBeenCalledWith(COURSE_ID)
+    })
+})
+
+describe('PATCH /admin/courses/:id (alias of the course patch handler)', () => {
+    it('returns 401 when there is no session', async () => {
+        vi.mocked(getAuth).mockReturnValue({ userId: null, isAuthenticated: false } as unknown as SessionAuthObject)
+
+        const res = await request(app).patch(`/admin/courses/${COURSE_ID}`).send({ title: 'X' })
+        expect(res.status).toBe(401)
+        expect(res.body).toEqual({ success: false, error: 'Unauthorized' })
+    })
+
+    it('returns 403 when the user is not a super admin', async () => {
+        vi.mocked(isSuperAdmin).mockResolvedValue(false)
+
+        const res = await request(app).patch(`/admin/courses/${COURSE_ID}`).send({ title: 'X' })
+        expectError(res, 403, 'Forbidden')
+    })
+
+    it('patches the course and returns the updated course', async () => {
+        vi.mocked(courseService.patchCourse).mockResolvedValue({ id: COURSE_ID, title: 'Renamed' } as any)
+
+        const res = await request(app).patch(`/admin/courses/${COURSE_ID}`).send({ title: 'Renamed' })
+
+        expect(res.status).toBe(200)
+        expect(courseService.patchCourse).toHaveBeenCalledWith(COURSE_ID, { title: 'Renamed' })
+        expect(res.body).toEqual({ success: true, data: { id: COURSE_ID, title: 'Renamed' } })
+    })
+
+    it('returns 400 for an invalid course id', async () => {
+        const res = await request(app).patch('/admin/courses/not-a-uuid').send({ title: 'X' })
+        expectError(res, 400, 'Invalid course ID format')
+    })
+
+    it('returns 400 for an empty patch body', async () => {
+        const res = await request(app).patch(`/admin/courses/${COURSE_ID}`).send({})
+        expectError(res, 400, 'At least one field is required')
+    })
+
+    it('returns 400 when the teaser video is not on the course', async () => {
+        vi.mocked(courseService.isVideoInCourse).mockResolvedValue(false)
+
+        const res = await request(app)
+            .patch(`/admin/courses/${COURSE_ID}`)
+            .send({ teaserVideoId: VIDEO_ID })
+
+        expect(res.status).toBe(400)
+        expect(res.body).toEqual({ success: false, error: 'Teaser video must belong to this course' })
+    })
+
+    it('accepts a teaser that is on the course', async () => {
+        vi.mocked(courseService.isVideoInCourse).mockResolvedValue(true)
+        vi.mocked(courseService.patchCourse).mockResolvedValue({ id: COURSE_ID, teaserVideoId: VIDEO_ID } as any)
+
+        const res = await request(app)
+            .patch(`/admin/courses/${COURSE_ID}`)
+            .send({ teaserVideoId: VIDEO_ID })
+
+        expect(res.status).toBe(200)
+        expect(courseService.isVideoInCourse).toHaveBeenCalledWith(COURSE_ID, VIDEO_ID)
+        expect(courseService.patchCourse).toHaveBeenCalledWith(COURSE_ID, { teaserVideoId: VIDEO_ID })
     })
 })
 
