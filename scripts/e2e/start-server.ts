@@ -121,6 +121,14 @@ const VIDEO_IDS = {
 const DRAFT_COURSE_ID = '00000001-0000-4000-8000-000000000005'
 const DRAFT_COURSE_NAME = 'E2E Admin Draft Course'
 
+// Published-but-unlisted course for the unlisted-courses e2e journeys
+// (project-planning/unlisted-courses/E2E_TEST_PLAN.md): hidden from every
+// catalogue list (GET /courses filters isUnlisted), reachable only via its
+// direct link. Fixed id so the front-end specs can build the link without
+// reading the runtime file; reset-state.mjs restores its is_unlisted flag.
+const UNLISTED_COURSE_ID = '00000001-0000-4000-8000-000000000006'
+const UNLISTED_COURSE_NAME = 'E2E Unlisted Course'
+
 /** The activation code the e2e journeys use (the mock accepts any code). */
 const ACTIVATION_CODE = 'ANY-CODE-WORKS'
 
@@ -189,6 +197,7 @@ async function main() {
         ],
         libraryVideoId: VIDEO_IDS.deployment,
         draftCourseId: DRAFT_COURSE_ID,
+        unlistedCourseId: UNLISTED_COURSE_ID,
       },
       null,
       2,
@@ -361,6 +370,21 @@ async function seedE2E(prisma: PrismaClient, user: { clerkUserId: string; email:
       description: 'Admin e2e fixture — never published.',
       sortOrder: 9,
       isPublished: false,
+    },
+  })
+
+  // Unlisted course — direct-link-only fixture for the unlisted-courses
+  // journeys (published, so the direct link serves it, but excluded from
+  // every catalogue list; no videos, no plan links).
+  await prisma.course.create({
+    data: {
+      id: UNLISTED_COURSE_ID,
+      title: UNLISTED_COURSE_NAME,
+      description: 'Unlisted e2e fixture — direct link only.',
+      thumbnail: 'https://i.ytimg.com/vi/9msIs0eu3KM/hqdefault.jpg',
+      sortOrder: 8,
+      isPublished: true,
+      isUnlisted: true,
     },
   })
 
