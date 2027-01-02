@@ -5,14 +5,19 @@ import { paginationSchema } from '../lib/validate.js'
 import { getAuthWithBypass } from '../lib/auth-helper.js'
 import { requireAdmin } from '../middleware/requireAdmin.js'
 
-const CreateCourseBody = z.object({
-  title: z.string().min(1).max(200),
-  description: z.string().optional(),
-  thumbnail: z.string().url().optional(),
-  sortOrder: z.number().int().min(0).default(0),
-  isPublished: z.boolean().default(false),
-  isFree: z.boolean().default(false),
-})
+const CreateCourseBody = z
+  .object({
+    title: z.string().min(1).max(200),
+    description: z.string().optional(),
+    thumbnail: z.string().url().optional(),
+    sortOrder: z.number().int().min(0).default(0),
+    isPublished: z.boolean().default(false),
+    isFree: z.boolean().default(false),
+    isUnlisted: z.boolean().default(false),
+  })
+  .refine((d) => !d.isUnlisted || d.isPublished, {
+    message: 'An unlisted course must be published',
+  })
 
 const PatchCourseBody = z
   .object({
@@ -22,6 +27,7 @@ const PatchCourseBody = z
     sortOrder: z.number().int().min(0).optional(),
     isPublished: z.boolean().optional(),
     isFree: z.boolean().optional(),
+    isUnlisted: z.boolean().optional(),
     teaserVideoId: z.uuid().nullable().optional(),
   })
   .refine(
@@ -31,14 +37,22 @@ const PatchCourseBody = z
 
 const router = Router()
 
-router.post('/courses', requireAdmin, async (req, res) => {
+/**
+ * Create a course. Exported and mounted in two places: here (the public
+ * path, route-gated) and in adminRoutes.ts at `/admin/courses` (behind the
+ * namespace-level requireAdmin) — the alias the admin creation UI's BFF uses.
+ * One handler, one Zod schema.
+ */
+export const createCourseHandler = async (req: Request, res: Response) => {
   const parse = CreateCourseBody.safeParse(req.body)
   if (!parse.success) {
     return res.status(400).json({ success: false, error: parse.error.issues[0].message })
   }
   const result = await courseService.createCourse(parse.data)
   res.status(201).json({ success: true, data: result })
-})
+}
+
+router.post('/courses', requireAdmin, createCourseHandler)
 
 router.get('/courses', async (req, res) => {
   const { limit, offset } = paginationSchema.parse(req.query)
@@ -137,6 +151,22 @@ export const patchCourseHandler = async (req: Request, res: Response) => {
   const parseBody = PatchCourseBody.safeParse(req.body)
   if (!parseBody.success) {
     return res.status(400).json({ success: false, error: parseBody.error.issues[0].message })
+  }
+
+  // An unlisted course must be published: a draft is invisible everywhere
+  // (even via its direct link), so "unlisted + unpublished" is a meaningless
+  // state we refuse to store (unlisted-courses PLAN, D6). The merged state
+  // matters, so the current row is fetched when either flag is touched.
+  if (parseBody.data.isUnlisted !== undefined || parseBody.data.isPublished === false) {
+    const current = await courseService.getAdminCourseById(parseId.data)
+    if (!current) {
+      return res.status(404).json({ success: false, error: 'Course not found' })
+    }
+    const resultingPublished = parseBody.data.isPublished ?? current.isPublished
+    const resultingUnlisted = parseBody.data.isUnlisted ?? current.isUnlisted
+    if (resultingUnlisted && !resultingPublished) {
+      return res.status(400).json({ success: false, error: 'An unlisted course must be published' })
+    }
   }
 
   // The teaser must be one of the course's own videos, so it can be watched

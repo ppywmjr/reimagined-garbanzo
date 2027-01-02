@@ -115,6 +115,34 @@ try {
         'skipping the admin state restore; restart `pnpm e2e:server` to re-seed.',
     )
   }
+
+  // Restore the unlisted-courses fixture (E2E_TEST_PLAN.md): the U1 journey
+  // relists/unlists it, so without this a crashed (or finished) journey would
+  // leave a catalogue-visible course behind for later journeys.
+  if (runtime.unlistedCourseId) {
+    await pool.query('UPDATE courses SET is_unlisted = TRUE WHERE id = $1', [
+      runtime.unlistedCourseId,
+    ])
+  } else {
+    console.warn(
+      '[e2e] runtime file has no unlistedCourseId — skipping the unlisted-fixture ' +
+        'restore; restart `pnpm e2e:server` to re-seed.',
+    )
+  }
+
+  // Delete the courses the creation journeys make via the admin UI
+  // (admin-course-creation.spec.ts). They carry no videos/plans today; the
+  // course_videos guard is for future journeys that attach some. The title
+  // PREFIX is the marker (the C2 journey renames the course, keeping the
+  // prefix) — mirror E2E_CREATED_COURSE_NAME in the front end's
+  // e2e-tests/test-data.ts.
+  const CREATED_COURSE_TITLE = 'E2E Created Course%'
+  await pool.query(
+    `DELETE FROM course_videos WHERE course_id IN
+       (SELECT id FROM courses WHERE title LIKE $1)`,
+    [CREATED_COURSE_TITLE],
+  )
+  await pool.query('DELETE FROM courses WHERE title LIKE $1', [CREATED_COURSE_TITLE])
 } finally {
   await pool.end()
 }

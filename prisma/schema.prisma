@@ -94,6 +94,7 @@ model Course {
   sortOrder            Int           @default(0) @map("sort_order")
   isPublished          Boolean       @default(false) @map("is_published")
   isFree               Boolean       @default(false) @map("is_free")
+  isUnlisted           Boolean       @default(false) @map("is_unlisted")
   releaseMode          ReleaseMode   @default(instant) @map("release_mode")
   videoReleaseDayCount Int?          @map("video_release_day_count")
   teaserVideoId        String?       @unique @map("teaser_video_id")

@@ -10,6 +10,7 @@ const courseSelect = {
   thumbnail: true,
   sortOrder: true,
   isFree: true,
+  isUnlisted: true,
 } as const
 
 /** Fields exposed for a course's free teaser video on public responses. */
@@ -52,6 +53,7 @@ export function mapCourseWithPlans(course: {
   thumbnail: string | null
   sortOrder: number
   isFree: boolean
+  isUnlisted: boolean
   teaserVideo: {
     id: string
     title: string
@@ -74,6 +76,7 @@ export async function createCourse(data: {
   sortOrder?: number
   isPublished?: boolean
   isFree?: boolean
+  isUnlisted?: boolean
 }) {
   return getPrismaClient().course.create({
     data: {
@@ -83,6 +86,7 @@ export async function createCourse(data: {
       sortOrder: data.sortOrder ?? 0,
       isPublished: data.isPublished ?? false,
       isFree: data.isFree ?? false,
+      isUnlisted: data.isUnlisted ?? false,
     },
   })
 }
@@ -94,6 +98,7 @@ export async function patchCourse(id: string, data: {
   sortOrder?: number
   isPublished?: boolean
   isFree?: boolean
+  isUnlisted?: boolean
   teaserVideoId?: string | null
 }) {
   return getPrismaClient().course.update({
@@ -135,16 +140,22 @@ export function mapVideoResult(video: {
   }
 }
 
+/**
+ * Public catalogue listing. Excludes drafts *and* unlisted courses: an
+ * unlisted course is only reachable via its direct link (`getCourseById`),
+ * never through any list (see project-planning/unlisted-courses/PLAN.md, D2).
+ */
 export async function getAllCourses(limit: number, offset: number) {
+  const where = { isPublished: true, isUnlisted: false }
   const [courses, total] = await Promise.all([
     getPrismaClient().course.findMany({
-      where: { isPublished: true },
+      where,
       select: courseWithPlansSelect,
       take: limit,
       skip: offset,
       orderBy: { sortOrder: 'asc' },
     }),
-    getPrismaClient().course.count({ where: { isPublished: true } }),
+    getPrismaClient().course.count({ where }),
   ])
   return { courses: courses.map(mapCourseWithPlans), total }
 }

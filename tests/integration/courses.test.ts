@@ -97,6 +97,21 @@ describe('GET /courses', () => {
     expect(res.body.data.every((c: { title: string }) => c.title !== 'Hidden Course')).toBe(true);
   });
 
+  it('does not return unlisted courses in the catalogue but serves them by direct id', async () => {
+    const unlisted = await getPrismaClient().course.create({
+      data: { title: 'Unlisted Course', isPublished: true, isUnlisted: true, sortOrder: 98 },
+    });
+
+    const res = await request(app).get('/courses');
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.every((c: { title: string }) => c.title !== 'Unlisted Course')).toBe(true);
+    // Direct link still works: the single-course endpoint ignores isUnlisted.
+    const direct = await request(app).get(`/courses/${unlisted.id}`);
+    expect(direct.status).toBe(200);
+    expect(direct.body.data).toMatchObject({ title: 'Unlisted Course', isUnlisted: true });
+  });
+
   it('respects limit and offset query parameters', async () => {
     const res = await request(app).get('/courses?limit=1&offset=0');
 
