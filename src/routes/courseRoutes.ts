@@ -1,4 +1,4 @@
-import { Router } from 'express'
+import { Router, type Request, type Response } from 'express'
 import { z } from 'zod'
 import * as courseService from '../services/courseService.js'
 import { paginationSchema } from '../lib/validate.js'
@@ -14,15 +14,20 @@ const CreateCourseBody = z.object({
   isFree: z.boolean().default(false),
 })
 
-const PatchCourseBody = z.object({
-  title: z.string().min(1).max(200).optional(),
-  description: z.string().optional(),
-  thumbnail: z.string().url().optional(),
-  sortOrder: z.number().int().min(0).optional(),
-  isPublished: z.boolean().optional(),
-  isFree: z.boolean().optional(),
-  teaserVideoId: z.uuid().nullable().optional(),
-})
+const PatchCourseBody = z
+  .object({
+    title: z.string().min(1).max(200).optional(),
+    description: z.string().optional(),
+    thumbnail: z.string().url().optional(),
+    sortOrder: z.number().int().min(0).optional(),
+    isPublished: z.boolean().optional(),
+    isFree: z.boolean().optional(),
+    teaserVideoId: z.uuid().nullable().optional(),
+  })
+  .refine(
+    (d) => Object.values(d).some((v) => v !== undefined),
+    { message: 'At least one field is required' },
+  )
 
 const router = Router()
 
@@ -118,7 +123,13 @@ router.get('/courses/:id', async (req, res) => {
   res.json({ success: true, data: course })
 })
 
-router.patch('/courses/:id', requireAdmin, async (req, res) => {
+/**
+ * Update a course's editable fields. Exported and mounted in two places:
+ * here (the public path, gated per-route) and in adminRoutes.ts at
+ * `/admin/courses/:id` (gated by the namespace-level requireAdmin in app.ts).
+ * One handler, one schema — the /admin mount is the alias the admin BFF uses.
+ */
+export const patchCourseHandler = async (req: Request, res: Response) => {
   const parseId = z.uuid().safeParse(req.params.id)
   if (!parseId.success) {
     return res.status(400).json({ success: false, error: 'Invalid course ID format' })
@@ -139,6 +150,8 @@ router.patch('/courses/:id', requireAdmin, async (req, res) => {
 
   const result = await courseService.patchCourse(parseId.data, parseBody.data)
   res.json({ success: true, data: result })
-})
+}
+
+router.patch('/courses/:id', requireAdmin, patchCourseHandler)
 
 export default router

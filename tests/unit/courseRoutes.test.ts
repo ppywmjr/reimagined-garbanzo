@@ -572,7 +572,8 @@ describe('PATCH /courses/:id', () => {
     it('returns 400 for empty body', async () => {
         const res = await request(app).patch(`/courses/${COURSE_ID}`).send({})
 
-        expect(res.status).toBe(200)
+        expect(res.status).toBe(400)
+        expect(res.body).toEqual({ success: false, error: 'At least one field is required' })
     })
 
     it('handles invalid course ID with special characters', async () => {

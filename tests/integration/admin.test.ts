@@ -125,6 +125,11 @@ describe('admin gating', () => {
       .put(`/admin/courses/${courseId}/video-order`)
       .send({ videoIds: [videoId2, videoId1] });
     expect(reorder.status).toBe(403);
+
+    const patchDetails = await request(app)
+      .patch(`/admin/courses/${courseId}`)
+      .send({ title: 'Hijacked' });
+    expect(patchDetails.status).toBe(403);
   });
 
   it('returns 401 on admin routes when unauthenticated', async () => {
@@ -175,6 +180,28 @@ describe('GET /admin/courses', () => {
     expect(admin).toMatchObject({ title: 'Admin Course', isPublished: true, videoCount: 2 });
     expect(draft).toMatchObject({ title: 'Draft Course', isPublished: false, videoCount: 0 });
     expect(res.body.pagination.total).toBe(2);
+  });
+});
+
+describe('PATCH /admin/courses/:id', () => {
+  it('updates course details for an admin', async () => {
+    const res = await request(app)
+      .patch(`/admin/courses/${draftCourseId}`)
+      .send({ title: 'Renamed Draft', description: 'New description', isPublished: true });
+
+    expect(res.status).toBe(200);
+    expect(res.body.data).toMatchObject({
+      title: 'Renamed Draft',
+      description: 'New description',
+      isPublished: true,
+    });
+    const row = await getPrismaClient().course.findUnique({ where: { id: draftCourseId } });
+    expect(row).toMatchObject({ title: 'Renamed Draft', isPublished: true });
+  });
+
+  it('returns 400 for an empty patch body', async () => {
+    const res = await request(app).patch(`/admin/courses/${courseId}`).send({});
+    expect(res.status).toBe(400);
   });
 });
 
