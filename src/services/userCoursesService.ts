@@ -50,7 +50,9 @@ export async function getUserCourses(clerkUserId: string, limit: number, offset:
       select: courseSelect,
       take: limit,
       skip: offset,
-      orderBy: { sortOrder: 'asc' },
+      // sortOrder is the publish order; createdAt breaks ties deterministically
+      // (courses default to sortOrder 0, and Postgres leaves ties unordered).
+      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
     }),
     getPrismaClient().course.count({ where }),
   ])

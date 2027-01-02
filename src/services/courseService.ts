@@ -153,7 +153,9 @@ export async function getAllCourses(limit: number, offset: number) {
       select: courseWithPlansSelect,
       take: limit,
       skip: offset,
-      orderBy: { sortOrder: 'asc' },
+      // sortOrder is the publish order; createdAt breaks ties deterministically
+      // (courses default to sortOrder 0, and Postgres leaves ties unordered).
+      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
     }),
     getPrismaClient().course.count({ where }),
   ])
@@ -187,7 +189,7 @@ export async function getAdminCourses(limit: number, offset: number) {
       select: adminCourseSelect,
       take: limit,
       skip: offset,
-      orderBy: { sortOrder: 'asc' },
+      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
     }),
     getPrismaClient().course.count(),
   ])

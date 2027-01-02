@@ -262,7 +262,7 @@ describe('getAllCourses', () => {
             }),
             take: 10,
             skip: 0,
-            orderBy: { sortOrder: 'asc' },
+            orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
         })
         expect(mockCourseCount).toHaveBeenCalledWith({ where: { isPublished: true, isUnlisted: false } })
         expect(result).toEqual({
@@ -892,7 +892,11 @@ describe('admin course reads', () => {
             const result = await getAdminCourses(20, 0)
 
             expect(mockCourseFindMany).toHaveBeenCalledWith(
-                expect.objectContaining({ take: 20, skip: 0, orderBy: { sortOrder: 'asc' } }),
+                expect.objectContaining({
+                    take: 20,
+                    skip: 0,
+                    orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+                }),
             )
             expect(result.total).toBe(1)
             expect(result.courses[0]).toMatchObject({

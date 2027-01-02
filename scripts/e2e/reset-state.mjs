@@ -116,6 +116,34 @@ try {
     )
   }
 
+  // Restore the course fields the admin journeys mutate (sortOrder, description,
+  // published/unlisted/free flags). The mock server's /__reset restores its
+  // global catalogue the same way, so both backends hand every test the same
+  // clean starting point and the journeys never restore field values manually.
+  if (runtime.courseFieldsBaseline) {
+    for (const course of runtime.courseFieldsBaseline) {
+      await pool.query(
+        `UPDATE courses
+            SET sort_order = $2, description = $3, is_published = $4,
+                is_unlisted = $5, is_free = $6
+           WHERE id = $1`,
+        [
+          course.id,
+          course.sortOrder,
+          course.description,
+          course.isPublished,
+          course.isUnlisted,
+          course.isFree,
+        ],
+      )
+    }
+  } else {
+    console.warn(
+      '[e2e] runtime file has no courseFieldsBaseline — skipping the course-field ' +
+        'restore; restart `pnpm e2e:server` to re-seed.',
+    )
+  }
+
   // Restore the unlisted-courses fixture (E2E_TEST_PLAN.md): the U1 journey
   // relists/unlists it, so without this a crashed (or finished) journey would
   // leave a catalogue-visible course behind for later journeys.
