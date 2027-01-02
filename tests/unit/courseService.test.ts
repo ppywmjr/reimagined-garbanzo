@@ -184,6 +184,7 @@ describe('createCourse', () => {
                 sortOrder: 0,
                 isPublished: false,
                 isFree: false,
+                isUnlisted: false,
             },
         })
         expect(result).toEqual({ id: 'c1', title: 'New Course' })
@@ -199,6 +200,7 @@ describe('createCourse', () => {
             sortOrder: 7,
             isPublished: true,
             isFree: true,
+            isUnlisted: true,
         })
 
         expect(mockCourseCreate).toHaveBeenCalledWith({
@@ -209,6 +211,7 @@ describe('createCourse', () => {
                 sortOrder: 7,
                 isPublished: true,
                 isFree: true,
+                isUnlisted: true,
             },
         })
     })
@@ -226,10 +229,21 @@ describe('patchCourse', () => {
         })
         expect(result).toEqual({ id: 'c1', title: 'Patched' })
     })
+
+    it('passes isUnlisted through to the update call', async () => {
+        mockCourseUpdate.mockResolvedValue({ id: 'c1', isUnlisted: true })
+
+        await patchCourse('c1', { isUnlisted: true })
+
+        expect(mockCourseUpdate).toHaveBeenCalledWith({
+            where: { id: 'c1' },
+            data: { isUnlisted: true },
+        })
+    })
 })
 
 describe('getAllCourses', () => {
-    it('returns published courses (with attached plans) and total count', async () => {
+    it('returns published, listed courses (with attached plans) and total count', async () => {
         const plan = { id: 'p1', name: 'Plan One', pricePence: 999, billingInterval: 'monthly', isFree: false, isActive: true }
         mockCourseFindMany.mockResolvedValue([
             { id: 'c1', title: 'Course One', description: null, thumbnail: null, sortOrder: 1, planCourses: [{ plan }] },
@@ -238,8 +252,9 @@ describe('getAllCourses', () => {
 
         const result = await getAllCourses(10, 0)
 
+        // Unlisted courses are excluded from the catalogue (unlisted-courses PLAN, D2).
         expect(mockCourseFindMany).toHaveBeenCalledWith({
-            where: { isPublished: true },
+            where: { isPublished: true, isUnlisted: false },
             select: expect.objectContaining({
                 planCourses: expect.objectContaining({
                     where: { plan: { isActive: true } },
@@ -249,7 +264,7 @@ describe('getAllCourses', () => {
             skip: 0,
             orderBy: { sortOrder: 'asc' },
         })
-        expect(mockCourseCount).toHaveBeenCalledWith({ where: { isPublished: true } })
+        expect(mockCourseCount).toHaveBeenCalledWith({ where: { isPublished: true, isUnlisted: false } })
         expect(result).toEqual({
             courses: [{ id: 'c1', title: 'Course One', description: null, thumbnail: null, sortOrder: 1, plans: [plan] }],
             total: 1,

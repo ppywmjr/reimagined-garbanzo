@@ -13,6 +13,7 @@ vi.mock('../../src/services/courseService.js', () => ({
     isVideoInCourse: vi.fn(),
     createCourse: vi.fn(),
     patchCourse: vi.fn(),
+    getAdminCourseById: vi.fn(),
     getCurrentPlanForCourse: vi.fn(),
 }))
 
@@ -37,6 +38,8 @@ beforeEach(() => {
     vi.mocked(getAuth).mockReturnValue({ userId: 'admin-clerk', isAuthenticated: true } as unknown as SessionAuthObject)
     vi.mocked(isSuperAdmin).mockResolvedValue(true)
     vi.mocked(courseService.isVideoInCourse).mockResolvedValue(true)
+    // Default: the course exists, is published, and is listed.
+    vi.mocked(courseService.getAdminCourseById).mockResolvedValue({ isPublished: true, isUnlisted: false } as any)
 })
 
 describe('POST /courses', () => {
@@ -677,6 +680,91 @@ describe('PATCH /courses/:id isFree and teaserVideoId', () => {
 
         expect(res.status).toBe(400)
         expect(courseService.patchCourse).not.toHaveBeenCalled()
+    })
+})
+
+describe('unlisted courses (direct-link only)', () => {
+    it('POST /courses accepts isUnlisted when published', async () => {
+        vi.mocked(courseService.createCourse).mockResolvedValue({ id: 'course-uuid', title: 'New Course', isPublished: true, isUnlisted: true } as any)
+
+        const res = await request(app).post('/courses').send({
+            title: 'New Course',
+            isPublished: true,
+            isUnlisted: true,
+        })
+
+        expect(res.status).toBe(201)
+        expect(courseService.createCourse).toHaveBeenCalledWith(expect.objectContaining({ isUnlisted: true }))
+    })
+
+    it('POST /courses rejects isUnlisted without isPublished', async () => {
+        const res = await request(app).post('/courses').send({ title: 'New Course', isUnlisted: true })
+
+        expect(res.status).toBe(400)
+        expect(res.body.error).toBe('An unlisted course must be published')
+        expect(courseService.createCourse).not.toHaveBeenCalled()
+    })
+
+    it('PATCH /courses/:id sets isUnlisted on a published course', async () => {
+        vi.mocked(courseService.patchCourse).mockResolvedValue({ id: COURSE_ID, isUnlisted: true } as any)
+
+        const res = await request(app).patch(`/courses/${COURSE_ID}`).send({ isUnlisted: true })
+
+        expect(res.status).toBe(200)
+        expect(courseService.getAdminCourseById).toHaveBeenCalledWith(COURSE_ID)
+        expect(courseService.patchCourse).toHaveBeenCalledWith(COURSE_ID, expect.objectContaining({ isUnlisted: true }))
+    })
+
+    it('PATCH /courses/:id rejects unlisting a draft course', async () => {
+        vi.mocked(courseService.getAdminCourseById).mockResolvedValue({ isPublished: false, isUnlisted: false } as any)
+
+        const res = await request(app).patch(`/courses/${COURSE_ID}`).send({ isUnlisted: true })
+
+        expect(res.status).toBe(400)
+        expect(res.body.error).toBe('An unlisted course must be published')
+        expect(courseService.patchCourse).not.toHaveBeenCalled()
+    })
+
+    it('PATCH /courses/:id rejects unpublishing a course that is unlisted', async () => {
+        vi.mocked(courseService.getAdminCourseById).mockResolvedValue({ isPublished: true, isUnlisted: true } as any)
+
+        const res = await request(app).patch(`/courses/${COURSE_ID}`).send({ isPublished: false })
+
+        expect(res.status).toBe(400)
+        expect(res.body.error).toBe('An unlisted course must be published')
+        expect(courseService.patchCourse).not.toHaveBeenCalled()
+    })
+
+    it('PATCH /courses/:id allows publishing an unlisted course in one call', async () => {
+        // Currently unlisted+unpublished is impossible, but unlist→relist while
+        // flipping publish in the same patch must not false-positive: the merged
+        // state (published + unlisted) is valid.
+        vi.mocked(courseService.getAdminCourseById).mockResolvedValue({ isPublished: true, isUnlisted: false } as any)
+        vi.mocked(courseService.patchCourse).mockResolvedValue({ id: COURSE_ID, isUnlisted: false } as any)
+
+        const res = await request(app).patch(`/courses/${COURSE_ID}`).send({ isPublished: true, isUnlisted: false })
+
+        expect(res.status).toBe(200)
+        expect(courseService.patchCourse).toHaveBeenCalledWith(COURSE_ID, expect.objectContaining({ isUnlisted: false }))
+    })
+
+    it('PATCH /courses/:id returns 404 when the course does not exist and a flag is touched', async () => {
+        vi.mocked(courseService.getAdminCourseById).mockResolvedValue(null as any)
+
+        const res = await request(app).patch(`/courses/${COURSE_ID}`).send({ isUnlisted: true })
+
+        expect(res.status).toBe(404)
+        expect(res.body.error).toBe('Course not found')
+        expect(courseService.patchCourse).not.toHaveBeenCalled()
+    })
+
+    it('PATCH /courses/:id skips the flag merge check when no flag is touched', async () => {
+        vi.mocked(courseService.patchCourse).mockResolvedValue({ id: COURSE_ID, title: 'Renamed' } as any)
+
+        const res = await request(app).patch(`/courses/${COURSE_ID}`).send({ title: 'Renamed' })
+
+        expect(res.status).toBe(200)
+        expect(courseService.getAdminCourseById).not.toHaveBeenCalled()
     })
 })
 
