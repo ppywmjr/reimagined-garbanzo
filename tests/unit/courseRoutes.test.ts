@@ -701,7 +701,7 @@ describe('unlisted courses (direct-link only)', () => {
         const res = await request(app).post('/courses').send({ title: 'New Course', isUnlisted: true })
 
         expect(res.status).toBe(400)
-        expect(res.body.error).toBe('An unlisted course must be published')
+        expect(res.body).toEqual({ success: false, error: 'An unlisted course must be published' })
         expect(courseService.createCourse).not.toHaveBeenCalled()
     })
 
@@ -721,7 +721,7 @@ describe('unlisted courses (direct-link only)', () => {
         const res = await request(app).patch(`/courses/${COURSE_ID}`).send({ isUnlisted: true })
 
         expect(res.status).toBe(400)
-        expect(res.body.error).toBe('An unlisted course must be published')
+        expect(res.body).toEqual({ success: false, error: 'An unlisted course must be published' })
         expect(courseService.patchCourse).not.toHaveBeenCalled()
     })
 
@@ -731,7 +731,7 @@ describe('unlisted courses (direct-link only)', () => {
         const res = await request(app).patch(`/courses/${COURSE_ID}`).send({ isPublished: false })
 
         expect(res.status).toBe(400)
-        expect(res.body.error).toBe('An unlisted course must be published')
+        expect(res.body).toEqual({ success: false, error: 'An unlisted course must be published' })
         expect(courseService.patchCourse).not.toHaveBeenCalled()
     })
 
@@ -754,7 +754,7 @@ describe('unlisted courses (direct-link only)', () => {
         const res = await request(app).patch(`/courses/${COURSE_ID}`).send({ isUnlisted: true })
 
         expect(res.status).toBe(404)
-        expect(res.body.error).toBe('Course not found')
+        expect(res.body).toEqual({ success: false, error: 'Course not found' })
         expect(courseService.patchCourse).not.toHaveBeenCalled()
     })
 
