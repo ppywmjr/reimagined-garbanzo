@@ -3,7 +3,7 @@ import { z } from 'zod'
 import * as courseService from '../services/courseService.js'
 import * as videoService from '../services/videoService.js'
 import { paginationSchema } from '../lib/validate.js'
-import { patchCourseHandler } from './courseRoutes.js'
+import { patchCourseHandler, createCourseHandler } from './courseRoutes.js'
 
 /**
  * Admin content-management API — courses and their videos, plus the video
@@ -89,6 +89,12 @@ function sendVideoResult(res: Response, result: videoService.VideoResult) {
 // ---------------------------------------------------------------------------
 // Courses
 // ---------------------------------------------------------------------------
+
+/**
+ * Create a course — the /admin alias of POST /courses (same handler, same
+ * schema); backs the admin creation UI via its BFF. Namespace gate applies.
+ */
+router.post('/courses', createCourseHandler)
 
 /** All courses — published and unpublished — with video counts. */
 router.get('/courses', async (req, res) => {

@@ -37,14 +37,22 @@ const PatchCourseBody = z
 
 const router = Router()
 
-router.post('/courses', requireAdmin, async (req, res) => {
+/**
+ * Create a course. Exported and mounted in two places: here (the public
+ * path, route-gated) and in adminRoutes.ts at `/admin/courses` (behind the
+ * namespace-level requireAdmin) — the alias the admin creation UI's BFF uses.
+ * One handler, one Zod schema.
+ */
+export const createCourseHandler = async (req: Request, res: Response) => {
   const parse = CreateCourseBody.safeParse(req.body)
   if (!parse.success) {
     return res.status(400).json({ success: false, error: parse.error.issues[0].message })
   }
   const result = await courseService.createCourse(parse.data)
   res.status(201).json({ success: true, data: result })
-})
+}
+
+router.post('/courses', requireAdmin, createCourseHandler)
 
 router.get('/courses', async (req, res) => {
   const { limit, offset } = paginationSchema.parse(req.query)

@@ -10,6 +10,7 @@ vi.mock('../../src/services/courseService.js', () => ({
     getAdminCourses: vi.fn(),
     getAdminCourseById: vi.fn(),
     patchCourse: vi.fn(),
+    createCourse: vi.fn(),
     isVideoInCourse: vi.fn(),
 }))
 
@@ -71,6 +72,41 @@ describe('admin gating (requireAdmin at mount)', () => {
 
         const res = await request(app).get('/admin/courses')
         expectError(res, 403, 'Forbidden')
+    })
+})
+
+describe('POST /admin/courses (create alias)', () => {
+    it('creates a course and returns 201', async () => {
+        vi.mocked(courseService.createCourse).mockResolvedValue({ id: COURSE_ID, title: 'New Course' } as any)
+
+        const res = await request(app).post('/admin/courses').send({ title: 'New Course' })
+
+        expect(res.status).toBe(201)
+        expect(courseService.createCourse).toHaveBeenCalledWith(expect.objectContaining({ title: 'New Course' }))
+        expect(res.body).toEqual({ success: true, data: { id: COURSE_ID, title: 'New Course' } })
+    })
+
+    it('returns 400 when the title is missing', async () => {
+        const res = await request(app).post('/admin/courses').send({ description: 'no title' })
+
+        expect(res.status).toBe(400)
+        expect(courseService.createCourse).not.toHaveBeenCalled()
+    })
+
+    it('returns 400 for isUnlisted without isPublished', async () => {
+        const res = await request(app).post('/admin/courses').send({ title: 'X', isUnlisted: true })
+
+        expect(res.status).toBe(400)
+        expect(courseService.createCourse).not.toHaveBeenCalled()
+    })
+
+    it('returns 401 when there is no session', async () => {
+        vi.mocked(getAuth).mockReturnValue({ userId: null, isAuthenticated: false } as unknown as SessionAuthObject)
+
+        const res = await request(app).post('/admin/courses').send({ title: 'Sneaky' })
+
+        expect(res.status).toBe(401)
+        expect(courseService.createCourse).not.toHaveBeenCalled()
     })
 })
 
