@@ -65,7 +65,7 @@ describe('getUserCourses', () => {
             select: expect.any(Object),
             take: 10,
             skip: 0,
-            orderBy: { sortOrder: 'asc' },
+            orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
         })
         expect(mockCourseCount).toHaveBeenCalledWith({
             where: expect.objectContaining({ isPublished: true }),

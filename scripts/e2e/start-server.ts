@@ -11,8 +11,9 @@
  *     against either backend:
  *       - plan + course "Flutters Online Training Programme" (£19.99/month,
  *         3 videos with the same titles/URLs/thumbnails as the mock),
- *       - plan + course "Free Starter Plan" (free, no videos — the catalog's
- *         free-preview fixture, mirroring the mock seed),
+ *       - plan + course "Free Starter Plan" (free, two videos — the catalog's
+ *         free-preview fixture and the signed-out watch journeys'
+ *         prev/next + "Find your next course" fixtures, mirroring the mock),
  *       - activation code ANY-CODE-WORKS (the mock accepts any code; the real
  *         backend needs it to exist),
  *       - the e2e Clerk test user with the mock's seeded video progress
@@ -114,6 +115,11 @@ const VIDEO_IDS = {
   // the admin e2e journeys' "add existing video" target and detached-filter
   // fixture. Invisible to public journeys (videos surface via courses only).
   deployment: '00000002-0000-4000-8000-000000000004',
+  // The free course's two videos — the signed-out watch journeys' fixtures
+  // (prev/next navigation and the "Find your next course" band on
+  // free-course pages). Mirrored by the mock server's seed.
+  freeWelcome: '00000002-0000-4000-8000-000000000005',
+  freeFirstApp: '00000002-0000-4000-8000-000000000006',
 } as const
 
 // Unpublished course for the admin course list's Draft-badge assertion.
@@ -194,10 +200,28 @@ async function main() {
           { courseId: FLUTTER_COURSE_ID, videoId: VIDEO_IDS.started, position: 1 },
           { courseId: FLUTTER_COURSE_ID, videoId: VIDEO_IDS.layouts, position: 2 },
           { courseId: FLUTTER_COURSE_ID, videoId: VIDEO_IDS.stateManagement, position: 3 },
+          { courseId: FREE_COURSE_ID, videoId: VIDEO_IDS.freeWelcome, position: 1 },
+          { courseId: FREE_COURSE_ID, videoId: VIDEO_IDS.freeFirstApp, position: 2 },
         ],
         libraryVideoId: VIDEO_IDS.deployment,
         draftCourseId: DRAFT_COURSE_ID,
         unlistedCourseId: UNLISTED_COURSE_ID,
+        // Course-field baseline (restored by reset-state.mjs between tests —
+        // mirrors the mock server's catalogue reset in /__reset): the admin
+        // journeys mutate sortOrder/description and the published/unlisted/
+        // free flags, and a mid-test failure must not leak them into later
+        // journeys. Queried post-seed so it always matches the seed exactly.
+        courseFieldsBaseline: await prisma.course.findMany({
+          select: {
+            id: true,
+            sortOrder: true,
+            description: true,
+            isPublished: true,
+            isUnlisted: true,
+            isFree: true,
+          },
+          orderBy: { sortOrder: 'asc' },
+        }),
       },
       null,
       2,
@@ -316,8 +340,10 @@ async function seedE2E(prisma: PrismaClient, user: { clerkUserId: string; email:
   })
 
   // Free course — mirrors the mock seed's "Free Starter Plan" course (same
-  // title/description/thumbnail/sortOrder, no videos) so the catalog's
-  // free-preview band and cards render identically in both e2e modes.
+  // title/description/thumbnail/sortOrder) so the catalog's free-preview
+  // band and cards render identically in both e2e modes. isFree: true is the
+  // real backend's freeness flag (the mock derives it from the linked free
+  // plan) — without it the app treats the course as paid and locks its videos.
   await prisma.course.create({
     data: {
       id: FREE_COURSE_ID,
@@ -326,6 +352,7 @@ async function seedE2E(prisma: PrismaClient, user: { clerkUserId: string; email:
       thumbnail: 'https://i.ytimg.com/vi/Zb-nruUTCGo/hqdefault.jpg',
       sortOrder: 1,
       isPublished: true,
+      isFree: true,
     },
   })
 
@@ -357,6 +384,20 @@ async function seedE2E(prisma: PrismaClient, user: { clerkUserId: string; email:
         title: 'Flutter Basics — Deployment & Shipping',
         url: 'https://www.youtube.com/watch?v=9msIs0eu3KM',
         thumbnail: 'https://i.ytimg.com/vi/9msIs0eu3KM/hqdefault.jpg',
+      },
+      // The free course's videos — titles/URLs/thumbnails identical to the
+      // mock's seed (signed-out watch journeys' fixtures).
+      {
+        id: VIDEO_IDS.freeWelcome,
+        title: 'Free Starter — Welcome Aboard',
+        url: 'https://www.youtube.com/watch?v=bjgqwBQ8-7g',
+        thumbnail: 'https://i.ytimg.com/vi/bjgqwBQ8-7g/hqdefault.jpg',
+      },
+      {
+        id: VIDEO_IDS.freeFirstApp,
+        title: 'Free Starter — Your First App',
+        url: 'https://www.youtube.com/watch?v=DN22xptfnes',
+        thumbnail: 'https://i.ytimg.com/vi/DN22xptfnes/hqdefault.jpg',
       },
     ],
   })
@@ -400,6 +441,9 @@ async function seedE2E(prisma: PrismaClient, user: { clerkUserId: string; email:
       { courseId: FLUTTER_COURSE_ID, videoId: VIDEO_IDS.started, position: 1 },
       { courseId: FLUTTER_COURSE_ID, videoId: VIDEO_IDS.layouts, position: 2 },
       { courseId: FLUTTER_COURSE_ID, videoId: VIDEO_IDS.stateManagement, position: 3 },
+      // The free course's two videos (signed-out watch journeys' fixtures).
+      { courseId: FREE_COURSE_ID, videoId: VIDEO_IDS.freeWelcome, position: 1 },
+      { courseId: FREE_COURSE_ID, videoId: VIDEO_IDS.freeFirstApp, position: 2 },
     ],
   })
 
